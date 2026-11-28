@@ -1,8 +1,10 @@
-import { ecef } from './places.js?v=0.27';
-import { gmst, sunECI } from './orbit.js?v=0.27';
-// Выбор спутника или точки на Земле нажатием и карточка снизу (обычный HTML поверх сцены — текст чёткий, видеокарте ничего не стоит).
-// Нажатие ищет спутник по тому кадру, что сейчас на экране (render.pick); живые сведения — SGP4 для одного спутника
-// 3 раза в секунду по времени сцены.
+import { ecef } from './places.js?v=0.28';
+import { gmst, sunECI } from './orbit.js?v=0.28';
+// Выбор спутника или точки на Земле нажатием и карточка — в виде основного проекта (reference/index.html): снизу
+// короткая (вид цветом группы, название, страна, описание), «Подробнее» — почти на весь экран (фото, таблица фактов,
+// абзацы). Находки лаборатории: кнопки «рядом» (соседи по нажатию) и связанных спутников, день или ночь на месте.
+// Нажатие ищет объект по тому кадру, что сейчас на экране (render.pick); живые сведения спутника — SGP4 для одного
+// спутника по времени сцены, считаются только пока карточка развёрнута.
 
 const COUNTRY = {
   US: 'США', RU: 'Россия', CN: 'Китай', JP: 'Япония', DE: 'Германия', FR: 'Франция', GB: 'Великобритания', UK: 'Великобритания',
@@ -25,38 +27,68 @@ const SMALL = {   // запасные тексты, если нет satellites-e
   details: [],
 };
 
+// вид — как в основном проекте; .chips и .note — дополнения лаборатории в том же стиле
 const CSS = `
-#card { position: fixed; left: 0; right: 0; bottom: 0; max-height: 46vh; overflow-y: auto; z-index: 5;
-  background: rgba(14,16,22,.92); color: #eee; border-radius: 14px 14px 0 0; box-shadow: 0 -4px 18px rgba(0,0,0,.5);
-  padding: 12px 14px; padding-bottom: max(12px, env(safe-area-inset-bottom)); font: 15px/1.4 system-ui, sans-serif;
-  transform: translateY(105%); transition: transform .18s ease-out; touch-action: pan-y; }
-#card.on { transform: none; }
-#card h2 { margin: 0 34px 2px 0; font-size: 20px; line-height: 1.2; }
-#card .sub { color: #aab; font-size: 13px; margin-bottom: 8px; }
-#card .x { position: absolute; right: 8px; top: 6px; width: 34px; height: 34px; padding: 0; border-radius: 17px; font-size: 18px;
-  background: rgba(255,255,255,.12); color: #ddd; }
-#card table { border-collapse: collapse; margin: 8px 0; font-size: 14px; }
-#card td { padding: 1px 10px 1px 0; vertical-align: top; } #card td:first-child { color: #99a; white-space: nowrap; }
-#card .note { color: #778; font-size: 12px; }
-#card .more { background: none; color: #8cf; padding: 4px 0; font-size: 14px; }
-#card .chips { display: flex; gap: 6px; flex-wrap: wrap; margin-top: 8px; } #card .chips button { font-size: 13px; padding: 6px 10px; background: rgba(255,255,255,.14); color: #eee; }
-#card p { margin: 6px 0; } #card a { color: #8cf; }
+#card { position: fixed; left: 10px; right: 10px; z-index: 6; bottom: calc(env(safe-area-inset-bottom, 0px) + 10px);
+  max-width: 480px; margin: 0 auto; border-radius: 16px; display: flex; flex-direction: column; max-height: 45vh;
+  background: rgba(10, 20, 48, .96); color: #eef2fa; box-shadow: 0 8px 30px rgba(0,0,0,.4);
+  transform: translateY(130%); transition: transform .25s ease; font-family: -apple-system, system-ui, sans-serif; }
+#card.open { transform: none; }
+#card.full { top: calc(env(safe-area-inset-top, 0px) + 10px); max-height: none; max-width: 640px; background: rgba(10, 20, 48, .97); }
+#card .body { flex: 1 1 auto; min-height: 0; overflow-y: auto; -webkit-overflow-scrolling: touch; overscroll-behavior: contain; padding: 16px 18px 12px; }
+#card .type { font-size: 12px; letter-spacing: .06em; text-transform: uppercase; font-weight: 600; }
+#card h2 { margin: 4px 0 2px; font-size: 20px; line-height: 1.2; padding-right: 36px; }
+#card.full h2 { font-size: 24px; }
+#card .country { font-size: 14px; opacity: .7; }
+#card p { margin: 10px 0 0; font-size: 15px; line-height: 1.5; }
+#card:not(.full) .full-only { display: none !important; }
+#card img { width: 100%; max-height: 35vh; object-fit: cover; border-radius: 10px; margin-top: 12px; display: block; }
+#card .facts { margin: 14px 0 0; display: grid; grid-template-columns: auto 1fr; gap: 6px 14px; font-size: 14px; }
+#card .facts dt { opacity: .6; }
+#card .facts dd { margin: 0; overflow-wrap: anywhere; }
+#card .facts a { color: #8fd8ff; }
+#card .details p { margin-top: 12px; }
+#card .note { margin-top: 8px; font-size: 12px; opacity: .55; }
+#card .chips { margin-top: 12px; }
+#card .chips .lbl { font-size: 12px; opacity: .6; margin-bottom: 6px; }
+#card .chips .row { display: flex; flex-wrap: wrap; gap: 6px; }
+#card .chips button { display: flex; align-items: center; gap: 6px; padding: 7px 10px; border: 0; border-radius: 16px;
+  background: rgba(255,255,255,.10); color: #eef2fa; font-size: 14px; }
+#card .chips i { flex: none; width: 8px; height: 8px; border-radius: 50%; }
+#card .more { flex: none; margin: 0 18px 16px; padding: 11px; border: 0; border-radius: 10px;
+  background: rgba(255,255,255,.12); color: #fff; font-size: 15px; font-weight: 600; }
+#card .close { position: absolute; z-index: 1; top: 10px; right: 10px; width: 32px; height: 32px; border: 0; border-radius: 50%;
+  background: rgba(255,255,255,.12); color: #fff; font-size: 18px; line-height: 32px; padding: 0; }
 `;
 
 export function createCard({ R, canvas, clock, log, rec, speed: speedOf = () => 1 }) {
   const st = document.createElement('style'); st.textContent = CSS; document.head.appendChild(st);
-  const el = document.createElement('div'); el.id = 'card'; document.body.appendChild(el);
+  const el = document.createElement('div'); el.id = 'card';
+  el.innerHTML = `<button class="close" aria-label="Закрыть">✕</button>
+    <div class="body"><div class="type"></div><h2></h2><div class="country"></div><img class="full-only" alt="">
+      <p class="summary"></p><div class="chips links"></div><dl class="facts full-only"></dl><div class="note full-only"></div>
+      <div class="details full-only"></div><div class="chips near"></div></div>
+    <button class="more">Подробнее</button>`;
+  document.body.appendChild(el);
+  const q$ = (c) => el.querySelector(c);
+  const body = q$('.body'), img = q$('img'), facts = q$('.facts'), moreBtn = q$('.more');
   // выбранное: { kind: 'sat' | 'place', k } или null; near — соседи по нажатию (такие же объекты)
-  let list = [], extra = SMALL, cur = null, more = false, sat = null, timer = 0, near = [];
+  let list = [], extra = SMALL, ctxText = {}, groups = {}, cur = null, info = null, sat = null, timer = 0, near = [];
   const same = (a, b) => a && b && a.kind === b.kind && a.k === b.k;
   const place = (k) => R.places.points[k] || {};
   const nameOf = (h) => (h.kind === 'place' ? place(h.k).name : list[h.k] ? list[h.k].name : String(h.k));
+  const colorOf = (h) => (h.kind === 'place' ? (R.places.types[place(h.k).type] || {}).color : (groups[(list[h.k] || {}).group] || {}).color) || '#fff';
 
-  function setData(l, ex) {
-    list = l; if (ex && ex.smallSat) extra = ex.smallSat;
+  function setData(l, ex, gr) {
+    list = l; groups = gr || {};
+    if (ex && ex.smallSat) extra = ex.smallSat;
+    if (ex && Array.isArray(ex.context)) ctxText = Object.fromEntries(ex.context.map((c) => [c.key, c]));
     // прогрев: карточка собирается один раз невидимой (вёрстка, шрифты), SGP4 считается один раз — первое нажатие без фриза
     const k = list.findIndex((q) => q.group !== 'context');
-    if (k >= 0) setTimeout(() => { if (cur) return; const w = { kind: 'sat', k }; cur = w; render(); live().then(() => { if (cur === w) { cur = null; sat = null; el.innerHTML = ''; } }); }, 1500);
+    if (k >= 0) setTimeout(() => {
+      if (cur) return; const w = { kind: 'sat', k }; cur = w; info = describe(w); fill(); el.classList.add('full');
+      live(true).then(() => { if (cur === w) { cur = null; info = null; sat = null; el.classList.remove('full'); } });
+    }, 1500);
   }
 
   // --- нажатие ---
@@ -79,91 +111,109 @@ export function createCard({ R, canvas, clock, log, rec, speed: speedOf = () => 
     select(order[0]);
   });
 
-  // --- карточка ---
-  const esc = (s) => String(s ?? '').replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
-  function select(h) {
-    cur = h; more = false; sat = null;
-    if (R.sats) R.sats.select(h && h.kind === 'sat' ? h.k : -1);
-    if (R.places) R.places.select(h && h.kind === 'place' ? h.k : -1);
-    clearInterval(timer);
-    if (!h) { el.classList.remove('on'); document.body.classList.remove('card-open'); return; }
-    render(); el.classList.add('on'); document.body.classList.add('card-open'); el.scrollTop = 0;
-    live(); timer = setInterval(live, 333);
-    log('выбран:', nameOf(h), near.length ? `(рядом ещё ${near.length})` : '');
+  // --- описание объекта (как в основном проекте): вид, цвет, название, страна, описание, фото, факты, абзацы ---
+  const ruDate = (s) => { const d = new Date(s); return Number.isFinite(+d) ? d.toLocaleDateString('ru-RU') : s; };
+  function describe(h) {
+    if (h.kind === 'place') {
+      const p = place(h.k), t = R.places.types[p.type] || {};
+      const deg = (x, a, b) => Math.abs(x).toFixed(2).replace('.', ',') + '° ' + (x >= 0 ? a : b);
+      return { color: t.color, typeLabel: t.label, name: p.name, sub: p.country, description: p.description, image: p.image,
+        facts: { ...(p.facts || {}), 'Координаты': deg(p.lat, 'с. ш.', 'ю. ш.') + ', ' + deg(p.lon, 'в. д.', 'з. д.') },
+        details: p.details, links: (p.sats || []).map(findSat).filter((k) => k >= 0) };
+    }
+    const s = list[h.k] || {}, inf = s.info || {}, g = groups[s.group] || {};
+    if (s.group === 'context') {
+      const t = { ...inf, ...(ctxText[s.key] || {}) };              // свежие тексты из satellites-extra.json
+      return { color: g.color, typeLabel: t.kind || g.label, name: s.name, sub: t.country, description: t.description,
+        image: t.image, details: t.details, facts: { ...(t.facts || {}), 'Номер NORAD': inf.id || (s.omm && s.omm.NORAD_CAT_ID) } };
+    }
+    const year = (inf.launched || '').slice(0, 4);
+    const tpl = (s.cube ? extra.cubeDescription : extra.otherDescription) || SMALL.otherDescription;
+    return { color: g.color, typeLabel: s.cube ? 'Кубсат' : 'Малый спутник', name: s.name,
+      sub: [countryName(inf.country), inf.operator].filter(Boolean).join(' · '),
+      description: tpl.replace('{year}', year ? `, запущен в ${year} году` : ''), details: extra.details || [],
+      facts: { 'Страна': countryName(inf.country), 'Оператор': inf.operator, 'Запущен': inf.launched ? ruDate(inf.launched) : '',
+        'Номер NORAD': inf.id || (s.omm && s.omm.NORAD_CAT_ID), 'Сайт': inf.website ? { link: inf.website } : '' } };
   }
   // спутник сцены по короткому имени («GOES» → GOES-19)
   const findSat = (nm) => list.findIndex((q) => q.group === 'context' && (q.name === nm || q.name.startsWith(nm)));
-  function render() {
-    let title = '', sub = '', desc = '', details = [], meta = [], links = [];
-    if (cur.kind === 'place') {
-      const q = place(cur.k), ty = R.places.types[q.type] || {};
-      title = q.name; sub = [ty.label, q.country].filter(Boolean).join(' · ');
-      desc = q.description || ''; details = Array.isArray(q.details) ? q.details : [];
-      for (const [a, b] of Object.entries(q.facts || {})) meta.push([esc(a), esc(b)]);
-      const deg = (x, a, b) => Math.abs(x).toFixed(2).replace('.', ',') + '° ' + (x >= 0 ? a : b);
-      meta.push(['Координаты', deg(q.lat, 'с. ш.', 'ю. ш.') + ', ' + deg(q.lon, 'в. д.', 'з. д.')]);
-      links = (q.sats || []).map(findSat).filter((k) => k >= 0);
-    } else {
-      const s = list[cur.k] || {}, info = s.info || {}, ctx = s.group === 'context';
-      const year = (info.launched || '').slice(0, 4);
-      title = s.name || '—';
-      sub = (ctx ? info.kind || 'Спутник' : s.cube ? 'Кубсат' : 'Малый спутник') + (info.country ? ' · ' + countryName(info.country) : '');
-      desc = ctx ? info.description || '' : (s.cube ? extra.cubeDescription : extra.otherDescription).replace('{year}', year ? `, запущенный в ${year} году` : '');
-      details = ctx ? info.details || [] : extra.details || [];
-      if (info.operator) meta.push(['Оператор', esc(info.operator)]);
-      if (info.launched) meta.push(['Запуск', esc(info.launched.split('-').reverse().join('.'))]);
-      if (info.website) meta.push(['Сайт', `<a href="${esc(info.website)}" target="_blank" rel="noopener">${esc(info.website.replace(/^https?:\/\/(www\.)?/, '').replace(/\/$/, ''))}</a>`]);
-      if (info.id || (s.omm && s.omm.NORAD_CAT_ID)) meta.push(['Номер NORAD', esc(info.id || s.omm.NORAD_CAT_ID)]);
-    }
-    const tbl = (rows) => `<table>${rows.map(([a, b]) => `<tr><td>${a}</td><td>${b}</td></tr>`).join('')}</table>`;
-    el.innerHTML = `<button class="x" aria-label="Закрыть">✕</button>
-      <h2>${esc(title)}</h2>
-      <div class="sub">${esc(sub)}</div>
-      ${desc ? `<p>${esc(desc)}</p>` : ''}
-      <table class="live"></table>
-      ${cur.kind === 'sat' ? `<div class="note">сведения — по времени сцены${speedOf() > 1 ? ` (идёт в ${speedOf()} раз быстрее)` : ''}</div>` : ''}
-      ${links.length ? `<div class="chips links"><span class="note" style="align-self:center;width:100%">спутники сцены, связанные с этим местом:</span>${links.map((k) => `<button data-s="${k}">${esc(list[k].name)}</button>`).join('')}</div>` : ''}
-      ${details.length || meta.length ? `<button class="more">${more ? 'Свернуть' : 'Подробнее'}</button>` : ''}
-      ${more ? details.map((p) => `<p>${esc(p)}</p>`).join('') + (meta.length ? tbl(meta) : '') : ''}
-      ${near.length ? `<div class="chips near"><span class="note" style="align-self:center;width:100%">рядом (ещё нажатие туда же — следующий):</span>${near.map((h, i) => `<button data-i="${i}">${esc(nameOf(h))}</button>`).join('')}</div>` : ''}`;
-    el.querySelector('.x').onclick = () => select(null);
-    const mb = el.querySelector('.more'); if (mb) mb.onclick = () => { more = !more; render(); live(); };
+  const esc = (s) => String(s ?? '').replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
+  const factsHtml = (obj) => Object.entries(obj).filter(([, v]) => v !== '' && v != null).map(([k, v]) => `<dt>${esc(k)}</dt><dd>${
+    typeof v === "object" && v.link ? `<a href="${esc(v.link)}" target="_blank" rel="noopener">${esc(v.link.replace(/^https?:\/\/(www\.)?/, '').replace(/\/$/, ''))}</a>` : esc(v)}</dd>`).join('');
+  let liveRows = [];                                                 // живые строки — первыми в таблице
+  const drawFacts = () => { facts.innerHTML = factsHtml(Object.fromEntries(liveRows)) + factsHtml(info.facts || {}); };
+  const chip = (h, attr) => `<button ${attr}><i style="background:${esc(colorOf(h))}"></i>${esc(nameOf(h))}</button>`;
+
+  function fill() {
+    const t = q$('.type'); t.textContent = info.typeLabel || ''; t.style.color = info.color || '#fff';
+    q$('h2').textContent = info.name || '—';
+    q$('.country').textContent = info.sub || '';
+    q$('.summary').textContent = info.description || '';
+    if (info.image) { img.src = info.image; img.style.display = ''; } else { img.removeAttribute('src'); img.style.display = 'none'; }
+    const paras = Array.isArray(info.details) ? info.details : info.details ? String(info.details).split(/\n\s*\n/) : [];
+    q$('.details').innerHTML = paras.map((p) => `<p>${esc(p)}</p>`).join('');
+    liveRows = []; drawFacts();
+    q$('.note').textContent = cur.kind === 'sat' ? `Сведения — по времени сцены${speedOf() > 1 ? ` (идёт в ${speedOf()} раз быстрее)` : ''}.` : '';
+    const L = info.links || [];
+    q$('.links').innerHTML = L.length ? `<div class="lbl">Спутники сцены, связанные с этим местом</div><div class="row">${L.map((k) => chip({ kind: 'sat', k }, `data-s="${k}"`)).join('')}</div>` : '';
+    q$('.near').innerHTML = near.length ? `<div class="lbl">Рядом (ещё нажатие туда же — следующий)</div><div class="row">${near.map((h, i) => chip(h, `data-i="${i}"`)).join('')}</div>` : '';
+    q$('.near').style.display = near.length ? '' : 'none'; q$('.links').style.display = L.length ? '' : 'none';
+    moreBtn.style.display = cur.kind === 'sat' || info.image || paras.length || Object.keys(info.facts || {}).length ? '' : 'none';
     el.querySelectorAll('.near button').forEach((b) => { b.onclick = () => { const h = near[+b.dataset.i]; near = near.filter((q) => q !== h).concat(cur ? [cur] : []); select(h); }; });
     el.querySelectorAll('.links button').forEach((b) => { b.onclick = () => { near = cur ? [cur] : []; select({ kind: 'sat', k: +b.dataset.s }); }; });
   }
-  // живые сведения: у спутника — SGP4 (satellite.js грузится один раз), у точки — день или ночь там сейчас
+  function setFull(on) {
+    el.classList.toggle('full', on); moreBtn.textContent = on ? 'Свернуть' : 'Подробнее'; body.scrollTop = 0;
+    if (on) live();
+  }
+  q$('.close').onclick = () => select(null);
+  moreBtn.onclick = () => setFull(!el.classList.contains('full'));
+
+  function select(h) {
+    cur = h; sat = null;
+    if (R.sats) R.sats.select(h && h.kind === 'sat' ? h.k : -1);
+    if (R.places) R.places.select(h && h.kind === 'place' ? h.k : -1);
+    clearInterval(timer);
+    if (!h) { info = null; setFull(false); el.classList.remove('open'); document.body.classList.remove('card-open'); return; }
+    info = describe(h); fill(); setFull(false);
+    el.classList.add('open'); document.body.classList.add('card-open');
+    timer = setInterval(live, 500);
+    log('выбран:', nameOf(h), near.length ? `(рядом ещё ${near.length})` : '');
+  }
+  // живые сведения (только в развёрнутой карточке): у спутника — SGP4 (satellite.js грузится один раз),
+  // у точки — день или ночь там сейчас по времени сцены
   let lib = null;
-  async function live() {
-    if (!cur) return;
-    const h = cur, tb = el.querySelector('.live'); if (!tb) return;
-    const rowsHtml = (rows) => rows.map(([a, b]) => `<tr><td>${a}</td><td>${b}</td></tr>`).join('');
+  async function live(force) {
+    if (!cur || !info || (!force && !el.classList.contains('full'))) return;
+    const h = cur;
     try {
       if (h.kind === 'place') {
-        const q = place(h.k), t = clock().t, g = gmst(t), e = ecef(q.lat, q.lon);
-        const p = [e[0] * Math.cos(g) - e[1] * Math.sin(g), e[0] * Math.sin(g) + e[1] * Math.cos(g), e[2]], su = sunECI(t);
-        const elev = Math.asin(Math.max(-1, Math.min(1, p[0] * su[0] + p[1] * su[1] + p[2] * su[2]))) * 180 / Math.PI;
+        const p = place(h.k), t = clock().t, g = gmst(t), e = ecef(p.lat, p.lon);
+        const v = [e[0] * Math.cos(g) - e[1] * Math.sin(g), e[0] * Math.sin(g) + e[1] * Math.cos(g), e[2]], su = sunECI(t);
+        const elev = Math.asin(Math.max(-1, Math.min(1, v[0] * su[0] + v[1] * su[1] + v[2] * su[2]))) * 180 / Math.PI;
         const state = elev > 0 ? 'день' : elev > -6 ? 'сумерки' : 'ночь';
-        tb.innerHTML = rowsHtml([['Сейчас там (по сцене)', `${state}, Солнце ${elev >= 0 ? 'на' : ''} ${Math.abs(Math.round(elev))}° ${elev >= 0 ? 'над горизонтом' : 'под горизонтом'}`]]);
-        return;
+        liveRows = [['Сейчас там (по сцене)', `${state}, Солнце ${Math.abs(Math.round(elev))}° ${elev >= 0 ? 'над' : 'под'} горизонтом`]];
+        drawFacts(); return;
       }
-      if (!lib) lib = await import('../vendor/satellite.mjs?v=0.27');
+      if (!lib) lib = await import('../vendor/satellite.mjs?v=0.28');
       if (h !== cur) return;
       const s = list[h.k]; if (!sat && s && s.omm) sat = lib.json2satrec(s.omm);
-      if (!sat) { tb.innerHTML = ''; return; }
+      if (!sat) return;
       const date = new Date(clock().t), pv = lib.propagate(sat, date);
-      if (!pv || !pv.position) { tb.innerHTML = rowsHtml([['Положение', 'не считается (сошёл с орбиты?)']]); return; }
+      if (!pv || !pv.position) { liveRows = [['Положение', 'не считается (сошёл с орбиты?)']]; drawFacts(); return; }
       const p = pv.position, v = pv.velocity, g = lib.eciToGeodetic(p, lib.gstime(date));
       const lat = g.latitude * 180 / Math.PI, lon = ((g.longitude * 180 / Math.PI + 540) % 360) - 180;
       const deg = (x, a, b) => Math.abs(x).toFixed(1).replace('.', ',') + '° ' + (x >= 0 ? a : b);
       const per = 2 * Math.PI / sat.no;   // минут
-      tb.innerHTML = rowsHtml([
+      liveRows = [
         ['Высота', Math.round(g.height).toLocaleString('ru-RU') + ' км'],
         ['Скорость', Math.hypot(v.x, v.y, v.z).toFixed(2).replace('.', ',') + ' км/с'],
         ['Виток', per < 120 ? Math.round(per) + ' мин' : (per / 60).toFixed(1).replace('.', ',') + ' ч'],
         ['Наклонение орбиты', (sat.inclo * 180 / Math.PI).toFixed(1).replace('.', ',') + '°'],
         ['Сейчас над точкой', deg(lat, 'с. ш.', 'ю. ш.') + ', ' + deg(lon, 'в. д.', 'з. д.')],
-      ]);
-    } catch (e) { tb.innerHTML = rowsHtml([['Сведения', 'ошибка: ' + esc(e.message)]]); }
+      ];
+      drawFacts();
+    } catch (e) { liveRows = [['Сведения', 'ошибка: ' + e.message]]; drawFacts(); }
   }
   // после смены «Вида»: если выбранное скрыто — карточку закрыть
   function checkHidden() {

@@ -2,13 +2,13 @@
 //   слежение — края меток около предсказанного положения листа, полное разрешение;
 //   поиск (только когда лист потерян) — js-aruco2 на уменьшенной вдвое картинке, затем то же уточнение краями.
 // На выходе — гомография «лист → пиксели кадра», углы подтверждённых меток и поза листа.
-import { AR, CV } from '../vendor/aruco.mjs?v=0.27';
-import { createTracker, hFrom4, cornersOf } from './track.js?v=0.27';
-import { createPoseEstimator } from './pose.js?v=0.27';
-import { createCoarse } from './coarse.js?v=0.27';
-import { tagCorners } from './board.js?v=0.27';
-import { applyH, fitH } from './geom.js?v=0.27';
-import { createRollingShutter } from './rshutter.js?v=0.27';
+import { AR, CV } from '../vendor/aruco.mjs?v=0.28';
+import { createTracker, hFrom4, cornersOf } from './track.js?v=0.28';
+import { createPoseEstimator } from './pose.js?v=0.28';
+import { createCoarse } from './coarse.js?v=0.28';
+import { tagCorners } from './board.js?v=0.28';
+import { applyH, fitH } from './geom.js?v=0.28';
+import { createRollingShutter } from './rshutter.js?v=0.28';
 
 const now = () => performance.now();
 

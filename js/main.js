@@ -1,10 +1,10 @@
 // Лаборатория браузерного AR для слабых телефонов: главный поток.
 // Камера → кадр в текстуру (для показа) и в фоновый поток (для зрения) → поза → показ кадра, для которого поза уже есть.
-import { BUILD } from './build.js?v=0.27';
-import { createRenderer } from './render.js?v=0.27';
-import { createPoseTrack } from './pose.js?v=0.27';
-import { createCard } from './card.js?v=0.27';
-import { createUI } from './ui.js?v=0.27';
+import { BUILD } from './build.js?v=0.28';
+import { createRenderer } from './render.js?v=0.28';
+import { createPoseTrack } from './pose.js?v=0.28';
+import { createCard } from './card.js?v=0.28';
+import { createUI } from './ui.js?v=0.28';
 
 const Q = new URLSearchParams(location.search);
 // как отдавать кадр в поток: кадром камеры (MediaStreamTrackProcessor — Chrome на Android) или картинкой (остальные).
@@ -83,8 +83,8 @@ async function loadSats() {
       // тексты для карточек малых спутников — рядом с данными (satellites-extra.json основного проекта)
       let extra = null;
       try { const re = await fetch(new URL('satellites-extra.json', new URL(u, location.href)), { cache: 'no-cache' }); if (re.ok) extra = await re.json(); } catch (e) { /* нет — запасные тексты */ }
-      UI.loaded();
-      if (CARD) CARD.setData(list, extra);
+      UI.loaded(); SATLIST = list;
+      if (CARD) CARD.setData(list, extra, d.groups || {});
       afterSats(d.groups || {});
       log('карточки:', extra ? 'тексты из satellites-extra.json' : 'satellites-extra.json не найден — короткие тексты');
       const age = d.generated ? Math.round((Date.now() - Date.parse(d.generated)) / 86400000) : '?';
@@ -439,11 +439,11 @@ function onOrient() {
 }
 addEventListener('resize', () => setTimeout(onOrient, 250));
 
-let texErr = null;
+let texErr = null, SATLIST = [];
 function prepare() {
   R = createRenderer(canvas, { maxDpr: +Q.get('dpr') || 2, halo: Q.get('halo') !== '0', frame: Q.get('frame') !== '0', clock, places: Q.get('places') !== '0', ...(Q.get('lights') ? { lights: +Q.get('lights') } : {}) });
   CARD = createCard({ R, canvas, clock, log, rec: REC.sel, speed: () => SPEED });
-  window.LAB = { R, CARD, UI };                                                            // для проверок из консоли
+  window.LAB = { R, CARD, UI, CARD_list: () => SATLIST };                                                            // для проверок из консоли
   if (R.places) { UI.expect(1); loadPOI(); } else log('точки на Земле: выключены');
   if (TEX) {
     UI.expect(3);
