@@ -1,5 +1,5 @@
-import { ecef } from './places.js?v=0.34';
-import { gmst, sunECI } from './orbit.js?v=0.34';
+import { ecef } from './places.js?v=0.36';
+import { gmst, sunECI } from './orbit.js?v=0.36';
 // Выбор спутника или точки на Земле нажатием и карточка — в виде основного проекта (reference/index.html): снизу
 // короткая (вид цветом группы, название, страна, описание), «Подробнее» — почти на весь экран (фото, таблица фактов,
 // абзацы). Находки лаборатории: кнопки «рядом» (соседи по нажатию) и связанных спутников, день или ночь на месте.
@@ -125,15 +125,15 @@ export function createCard({ R, canvas, clock, log, rec, speed: speedOf = () => 
     if (s.group === 'context') {
       const t = { ...inf, ...(ctxText[s.key] || {}) };              // свежие тексты из satellites-extra.json
       return { color: g.color, typeLabel: t.kind || g.label, name: s.name, sub: t.country, description: t.description,
-        image: t.image, details: t.details, facts: { ...(t.facts || {}), 'Номер NORAD': inf.id || (s.omm && s.omm.NORAD_CAT_ID) } };
+        image: t.image, details: t.details, facts: { ...(t.facts || {}), 'Номер в каталоге NORAD': inf.id || (s.omm && s.omm.NORAD_CAT_ID) } };
     }
     const year = (inf.launched || '').slice(0, 4);
     const tpl = (s.cube ? extra.cubeDescription : extra.otherDescription) || SMALL.otherDescription;
     return { color: g.color, typeLabel: s.cube ? 'Кубсат' : 'Малый спутник', name: s.name,
       sub: [countryName(inf.country), inf.operator].filter(Boolean).join(' · '),
       description: tpl.replace('{year}', year ? `, запущен в ${year} году` : ''), details: extra.details || [],
-      facts: { 'Страна': countryName(inf.country), 'Оператор': inf.operator, 'Запущен': inf.launched ? ruDate(inf.launched) : '',
-        'Номер NORAD': inf.id || (s.omm && s.omm.NORAD_CAT_ID), 'Сайт': inf.website ? { link: inf.website } : '' } };
+      facts: { 'Запущен': inf.launched ? ruDate(inf.launched) : '',
+        'Номер в каталоге NORAD': inf.id || (s.omm && s.omm.NORAD_CAT_ID), 'Сайт': inf.website ? { link: inf.website } : '' } };
   }
   // спутник сцены по короткому имени («GOES» → GOES-19)
   const findSat = (nm) => list.findIndex((q) => q.group === 'context' && (q.name === nm || q.name.startsWith(nm)));
@@ -153,10 +153,10 @@ export function createCard({ R, canvas, clock, log, rec, speed: speedOf = () => 
     const paras = Array.isArray(info.details) ? info.details : info.details ? String(info.details).split(/\n\s*\n/) : [];
     q$('.details').innerHTML = paras.map((p) => `<p>${esc(p)}</p>`).join('');
     liveRows = []; drawFacts();
-    q$('.note').textContent = cur.kind === 'sat' ? `Сведения — по времени сцены${speedOf() > 1 ? ` (идёт в ${speedOf()} раз быстрее)` : ''}.` : '';
+    q$('.note').textContent = cur.kind === 'sat' ? `Данные — на время сцены${speedOf() > 1 ? `: оно идёт в ${speedOf()} раз быстрее реального` : ''}.` : '';
     const L = info.links || [];
-    q$('.links').innerHTML = L.length ? `<div class="lbl">Спутники сцены, связанные с этим местом</div><div class="row">${L.map((k) => chip({ kind: 'sat', k }, `data-s="${k}"`)).join('')}</div>` : '';
-    q$('.near').innerHTML = near.length ? `<div class="lbl">Рядом (ещё нажатие туда же — следующий)</div><div class="row">${near.map((h, i) => chip(h, `data-i="${i}"`)).join('')}</div>` : '';
+    q$('.links').innerHTML = L.length ? `<div class="lbl">Связанные спутники</div><div class="row">${L.map((k) => chip({ kind: 'sat', k }, `data-s="${k}"`)).join('')}</div>` : '';
+    q$('.near').innerHTML = near.length ? `<div class="lbl">Рядом — нажмите туда же ещё раз, чтобы выбрать следующий</div><div class="row">${near.map((h, i) => chip(h, `data-i="${i}"`)).join('')}</div>` : '';
     q$('.near').style.display = near.length ? '' : 'none'; q$('.links').style.display = L.length ? '' : 'none';
     moreBtn.style.display = cur.kind === 'sat' || info.image || paras.length || Object.keys(info.facts || {}).length ? '' : 'none';
     el.querySelectorAll('.near button').forEach((b) => { b.onclick = () => { const h = near[+b.dataset.i]; near = near.filter((q) => q !== h).concat(cur ? [cur] : []); select(h); }; });
@@ -195,12 +195,12 @@ export function createCard({ R, canvas, clock, log, rec, speed: speedOf = () => 
         liveRows = [['Сейчас там (по сцене)', `${state}, Солнце ${Math.abs(Math.round(elev))}° ${elev >= 0 ? 'над' : 'под'} горизонтом`]];
         drawFacts(); return;
       }
-      if (!lib) lib = await import('../vendor/satellite.mjs?v=0.34');
+      if (!lib) lib = await import('../vendor/satellite.mjs?v=0.36');
       if (h !== cur) return;
       const s = list[h.k]; if (!sat && s && s.omm) sat = lib.json2satrec(s.omm);
       if (!sat) return;
       const date = new Date(clock().t), pv = lib.propagate(sat, date);
-      if (!pv || !pv.position) { liveRows = [['Положение', 'не считается (сошёл с орбиты?)']]; drawFacts(); return; }
+      if (!pv || !pv.position) { liveRows = [['Положение', 'нет свежих данных — возможно, спутник уже сошёл с орбиты']]; drawFacts(); return; }
       const p = pv.position, v = pv.velocity, g = lib.eciToGeodetic(p, lib.gstime(date));
       const lat = g.latitude * 180 / Math.PI, lon = ((g.longitude * 180 / Math.PI + 540) % 360) - 180;
       const deg = (x, a, b) => Math.abs(x).toFixed(1).replace('.', ',') + '° ' + (x >= 0 ? a : b);
@@ -208,9 +208,9 @@ export function createCard({ R, canvas, clock, log, rec, speed: speedOf = () => 
       liveRows = [
         ['Высота', Math.round(g.height).toLocaleString('ru-RU') + ' км'],
         ['Скорость', Math.hypot(v.x, v.y, v.z).toFixed(2).replace('.', ',') + ' км/с'],
-        ['Виток', per < 120 ? Math.round(per) + ' мин' : (per / 60).toFixed(1).replace('.', ',') + ' ч'],
+        ['Один виток', per < 120 ? Math.round(per) + ' мин' : (per / 60).toFixed(1).replace('.', ',') + ' ч'],
         ['Наклонение орбиты', (sat.inclo * 180 / Math.PI).toFixed(1).replace('.', ',') + '°'],
-        ['Сейчас над точкой', deg(lat, 'с. ш.', 'ю. ш.') + ', ' + deg(lon, 'в. д.', 'з. д.')],
+        ['Сейчас пролетает над', deg(lat, 'с. ш.', 'ю. ш.') + ', ' + deg(lon, 'в. д.', 'з. д.')],
       ];
       drawFacts();
     } catch (e) { liveRows = [['Сведения', 'ошибка: ' + e.message]]; drawFacts(); }

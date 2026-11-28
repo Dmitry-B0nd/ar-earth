@@ -1,12 +1,12 @@
 // Лаборатория браузерного AR для слабых телефонов: главный поток.
 // Камера → кадр в текстуру (для показа) и в фоновый поток (для зрения) → поза → показ кадра, для которого поза уже есть.
-import { BUILD } from './build.js?v=0.34';
-import { createRenderer } from './render.js?v=0.34';
-import { createPoseTrack } from './pose.js?v=0.34';
-import { createCard } from './card.js?v=0.34';
-import { createUI, reloadMode } from './ui.js?v=0.34';
-import { createOrbit3D } from './orbit3d.js?v=0.34';
-import { sunECI } from './orbit.js?v=0.34';
+import { BUILD } from './build.js?v=0.36';
+import { createRenderer } from './render.js?v=0.36';
+import { createPoseTrack } from './pose.js?v=0.36';
+import { createCard } from './card.js?v=0.36';
+import { createUI, reloadMode } from './ui.js?v=0.36';
+import { createOrbit3D } from './orbit3d.js?v=0.36';
+import { sunECI } from './orbit.js?v=0.36';
 
 const Q = new URLSearchParams(location.search);
 // как отдавать кадр в поток: кадром камеры (MediaStreamTrackProcessor — Chrome на Android) или картинкой (остальные).

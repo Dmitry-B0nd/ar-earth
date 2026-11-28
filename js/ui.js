@@ -14,7 +14,7 @@ export function reloadMode(mode) {
 const A = (href, text) => `<a href="${href}" target="_blank" rel="noopener">${text}</a>`;
 const SOURCES = `Источники: снимки Земли — ${A('https://visibleearth.nasa.gov/', 'NASA')} (Blue Marble, Earth at Night, через ${A('https://github.com/vasturiano/three-globe', 'three-globe')});
   орбиты — ${A('https://celestrak.org/', 'CelesTrak')}; малые спутники — ${A('https://db.satnogs.org/', 'SatNOGS DB')}
-  (${A('https://creativecommons.org/licenses/by-sa/4.0/deed.ru', 'CC BY-SA 4.0')}); расчёт орбит — ${A('https://github.com/shashwatak/satellite-js', 'satellite.js')}.`;
+  (${A('https://creativecommons.org/licenses/by-sa/4.0/deed.ru', 'CC BY-SA 4.0')}).`;   // библиотеки (satellite.js, js-aruco2) — лицензии в vendor/
 
 export function createUI({ onView }) {
   const overlay = $('overlay'), msg = $('msg'), progress = $('progress'), startBtn = $('startBtn'), btn3d = $('btn3d');
@@ -80,9 +80,9 @@ export function createUI({ onView }) {
     viewPanel.innerHTML = `
       <div class="row"><div class="lbl">Скорость времени</div>${seg('speed', [[1, '×1'], [30, '×30'], [120, '×120'], [600, '×600']])}</div>
       <div class="row"><div class="lbl">Малые спутники</div>${seg('small', [['all', `Все${counts.small ? ` (${counts.small})` : ''}`], ['cube', `Кубсаты${counts.cube ? ` (${counts.cube})` : ''}`], ['none', 'Скрыть']])}</div>
-      <div class="row"><div class="lbl">Станции и метеоспутники</div>${seg('context', [[true, 'Показать'], [false, 'Скрыть']])}</div>
-      <div class="row"><div class="lbl">Точки на Земле</div>${seg('poi', [[true, 'Показать'], [false, 'Скрыть']])}</div>
-      <div class="row"><button class="now">Вернуть текущее время</button></div>
+      <div class="row"><div class="lbl">Станции и известные спутники</div>${seg('context', [[true, 'Показать'], [false, 'Скрыть']])}</div>
+      <div class="row"><div class="lbl">Места на Земле</div>${seg('poi', [[true, 'Показать'], [false, 'Скрыть']])}</div>
+      <div class="row"><button class="now">Вернуть реальное время</button></div>
       <div class="row"><button class="now mode">${isAR ? 'Смотреть без камеры' : 'Включить камеру (AR)'}</button></div>
       <div class="row src">${SOURCES}</div>`;
     viewPanel.querySelectorAll('.seg button').forEach((b) => {
