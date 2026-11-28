@@ -42,12 +42,16 @@
   #freezeBtn.on { background: #4fd1ff; color: #0a1430; }
   #viewPanel { position: fixed; right: 10px; z-index: 6; display: none; width: min(300px, calc(100vw - 20px)); box-sizing: border-box;
     bottom: calc(env(safe-area-inset-bottom, 0px) + 184px); padding: 12px; border-radius: 14px; background: rgba(10, 20, 48, .94); color: #eef2fa;
-    box-shadow: 0 8px 24px rgba(0,0,0,.45); font-size: 14px; }
+    box-shadow: 0 8px 24px rgba(0,0,0,.45); font-size: 14px;
+    max-height: calc(100vh - 184px - 20px - env(safe-area-inset-bottom, 0px)); overflow-y: auto; }
   #viewPanel .row { margin-bottom: 12px; } #viewPanel .row:last-child { margin-bottom: 0; }
   #viewPanel .lbl { opacity: .7; font-size: 12px; margin-bottom: 6px; }
   #viewPanel .seg { display: flex; gap: 4px; background: rgba(255,255,255,.08); border-radius: 10px; padding: 3px; }
   #viewPanel .seg button { flex: 1; padding: 8px 4px; border: 0; border-radius: 8px; background: none; color: #eef2fa; font-size: 14px; }
   #viewPanel .seg button.on { background: #ff9628; color: #0a1430; font-weight: 600; }
+  #viewPanel .src, #credits { font-size: 11px; line-height: 1.4; opacity: .55; }
+  #viewPanel .src a, #credits a { color: inherit; }
+  #credits { position: absolute; left: 16px; right: 16px; bottom: calc(env(safe-area-inset-bottom, 0px) + 12px); text-align: center; }
   #viewPanel .now { width: 100%; padding: 9px; border: 0; border-radius: 10px; background: rgba(255,255,255,.12); color: #fff; font-size: 14px; }
   /* пока карточка открыта, элементы под ней не просвечивают */
   body.card-open #legend, body.card-open #viewBtn, body.card-open #freezeBtn, body.card-open #viewPanel { visibility: hidden; }
@@ -101,7 +105,8 @@
     <button id="btn3d" class="secondary" style="display:none">Смотреть без камеры</button>
   </div>
   <div id="progress">Загрузка…</div>
+  <div id="credits">Данные: NASA, CelesTrak, SatNOGS DB — подробнее в панели «Вид»</div>
 </div>
-<script type="module" src="js/main.js?v=0.33"></script>
+<script type="module" src="js/main.js?v=0.34"></script>
 </body>
 </html>

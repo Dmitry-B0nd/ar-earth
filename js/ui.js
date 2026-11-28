@@ -10,6 +10,12 @@ export function reloadMode(mode) {
   location.href = u.toString();
 }
 
+// источники данных (лицензия SatNOGS DB — CC BY-SA 4.0 — требует указывать источник, NASA просит подписывать снимки)
+const A = (href, text) => `<a href="${href}" target="_blank" rel="noopener">${text}</a>`;
+const SOURCES = `Источники: снимки Земли — ${A('https://visibleearth.nasa.gov/', 'NASA')} (Blue Marble, Earth at Night, через ${A('https://github.com/vasturiano/three-globe', 'three-globe')});
+  орбиты — ${A('https://celestrak.org/', 'CelesTrak')}; малые спутники — ${A('https://db.satnogs.org/', 'SatNOGS DB')}
+  (${A('https://creativecommons.org/licenses/by-sa/4.0/deed.ru', 'CC BY-SA 4.0')}); расчёт орбит — ${A('https://github.com/shashwatak/satellite-js', 'satellite.js')}.`;
+
 export function createUI({ onView }) {
   const overlay = $('overlay'), msg = $('msg'), progress = $('progress'), startBtn = $('startBtn'), btn3d = $('btn3d');
   const status = $('status'), hint = $('hint'), legend = $('legend'), freezeBtn = $('freezeBtn'), viewBtn = $('viewBtn'), viewPanel = $('viewPanel'), stall = $('stall');
@@ -77,7 +83,8 @@ export function createUI({ onView }) {
       <div class="row"><div class="lbl">Станции и метеоспутники</div>${seg('context', [[true, 'Показать'], [false, 'Скрыть']])}</div>
       <div class="row"><div class="lbl">Точки на Земле</div>${seg('poi', [[true, 'Показать'], [false, 'Скрыть']])}</div>
       <div class="row"><button class="now">Вернуть текущее время</button></div>
-      <div class="row"><button class="now mode">${isAR ? 'Смотреть без камеры' : 'Включить камеру (AR)'}</button></div>`;
+      <div class="row"><button class="now mode">${isAR ? 'Смотреть без камеры' : 'Включить камеру (AR)'}</button></div>
+      <div class="row src">${SOURCES}</div>`;
     viewPanel.querySelectorAll('.seg button').forEach((b) => {
       b.onclick = () => {
         const key = b.parentNode.dataset.key, raw = b.dataset.v;
