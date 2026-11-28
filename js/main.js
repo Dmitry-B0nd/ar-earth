@@ -1,10 +1,12 @@
 // Лаборатория браузерного AR для слабых телефонов: главный поток.
 // Камера → кадр в текстуру (для показа) и в фоновый поток (для зрения) → поза → показ кадра, для которого поза уже есть.
-import { BUILD } from './build.js?v=0.28';
-import { createRenderer } from './render.js?v=0.28';
-import { createPoseTrack } from './pose.js?v=0.28';
-import { createCard } from './card.js?v=0.28';
-import { createUI } from './ui.js?v=0.28';
+import { BUILD } from './build.js?v=0.29';
+import { createRenderer } from './render.js?v=0.29';
+import { createPoseTrack } from './pose.js?v=0.29';
+import { createCard } from './card.js?v=0.29';
+import { createUI, reloadMode } from './ui.js?v=0.29';
+import { createOrbit3D } from './orbit3d.js?v=0.29';
+import { sunECI } from './orbit.js?v=0.29';
 
 const Q = new URLSearchParams(location.search);
 // как отдавать кадр в поток: кадром камеры (MediaStreamTrackProcessor — Chrome на Android) или картинкой (остальные).
@@ -322,6 +324,7 @@ function loop(now) {
 let secT = performance.now();
 const P0 = { ...S };
 function panelTick() {
+  if (MODE3D) { panel3d(); return; }
   const now = performance.now(), dt = (now - secT) / 1000; secT = now;
   const d = (k) => S[k] - (P0[k] || 0);
   const res = d('res') || 1, draws = d('draws') || 1;
@@ -342,13 +345,36 @@ function panelTick() {
   Object.assign(P0, S); S.maxGap = 0;
 }
 
+// режим «без камеры»: своя камера вокруг Земли, кадр каждый rAF
+let MODE3D = false;                                     // включается кнопкой «Смотреть без камеры» или ?mode=3d
+const VSLOT = { virtual: true, fov: 45 };
+let ORB = null;
+function loop3d(now) {
+  requestAnimationFrame(loop3d);
+  S.raf++;
+  const td = performance.now();
+  R.draw(VSLOT, ORB.pose(), 0, false);
+  const dm = performance.now() - td; S.drawMs += dm; S.draws++; S.shown++;
+  if (S.lastShowT) { const g = now - S.lastShowT; if (g > S.maxGap) S.maxGap = g; }
+  S.lastShowT = now;
+  if (REC.show.length < RECMAX) REC.show.push([Math.round(now), 0, 1, +dm.toFixed(1)]);
+}
+function panel3d() {
+  const now = performance.now(), dt = (now - secT) / 1000; secT = now;
+  const d = (k) => S[k] - (P0[k] || 0), draws = d('draws') || 1;
+  panel.textContent = `сборка ${BUILD} · без камеры\n` +
+    `показ ${(draws / dt).toFixed(1)} к/с (rAF ${(d('raf') / dt).toFixed(0)}, рисование ${(d('drawMs') / draws).toFixed(1)} мс), пауза max ${S.maxGap.toFixed(0)} мс\n` +
+    `расстояние ${ORB.dist.toFixed(2)} · Земля ${TEX ? (R.tex.day ? R.tex.info : 'грузится…') : 'простая'} · спутники ${SATINFO.text}, время ×${SPEED}${SATINFO.check ? '\n' + SATINFO.check : ''} · запись ${REC.show.length} · ошибок ${S.errs}`;
+  Object.assign(P0, S); S.maxGap = 0;
+}
+
 // ---------- запись ----------
 function recordJSON() {
   const set = track && track.getSettings ? track.getSettings() : {};
   return JSON.stringify({ build: BUILD, engine: 'lab', cap: CAP, fmt: S.fmt, opt: { ...VOPT, sopt: SOPT, lights: R && R.opt ? R.opt.lights : null, rsq: RSQ, rsKey: RSI.key, rsInit: RSI.init, exp: EXP, tex: TEX, sats: SATS, speed: SPEED, satinfo: SATINFO.text }, gpu: gpuName(), caps: CAPS, camNow: track && track.getSettings ? track.getSettings() : null, ua: navigator.userAgent, at: new Date().toISOString(),
     cam: [vw, vh], f: f0, fov: FOV, camSettings: { w: set.width, h: set.height, fps: set.frameRate, req: [CAMW, CAMH, CAMFPS] },
     screen: [innerWidth, innerHeight, devicePixelRatio], cores: navigator.hardwareConcurrency, mem: navigator.deviceMemory, logs: LOGS,
-    raw: { frames: REC.frames, det: REC.det, show: REC.show, sel: REC.sel, o: [], m: [] } });
+    mode: MODE3D ? '3d' : 'ar', raw: { frames: REC.frames, det: REC.det, show: REC.show, sel: REC.sel, o: [], m: [] } });
 }
 async function shareFile(name, blob, type) {
   const file = new File([blob], name, { type });
@@ -395,6 +421,7 @@ function applyView() {
 function onView(v, key) {
   if (key === 'speed') { setSpeed(v.speed); log('скорость времени ×' + v.speed); }
   else if (key === 'now') { CLK.t0 = Date.now(); CLK.w0 = performance.now(); log('время сцены — текущее'); }
+  else if (key === 'mode') reloadMode(MODE3D ? null : '3d');
   else { applyView(); log('вид:', JSON.stringify(v)); }
 }
 // легенда: виды точек на Земле (только те, что есть в списке) и группы спутников
@@ -476,12 +503,25 @@ async function start() {
     if (worker) { worker.terminate(); worker = null; }
     const denied = e.cam && (e.name === 'NotAllowedError' || e.name === 'SecurityError' || e.name === 'NotFoundError' || e.name === 'OverconstrainedError' || !navigator.mediaDevices);
     UI.showError(denied || (e.cam && e.name === 'TypeError')
-      ? `Нет доступа к камере.<br>Разрешите доступ (${/iPhone|iPad|iPod/.test(navigator.userAgent) ? '«Настройки → Safari → Камера»' : 'значок слева от адреса сайта → «Камера»'}) и нажмите «Попробовать снова».`
+      ? `Нет доступа к камере.<br>Разрешите доступ (${/iPhone|iPad|iPod/.test(navigator.userAgent) ? '«Настройки → Safari → Камера»' : 'значок слева от адреса сайта → «Камера»'}) и нажмите «Попробовать снова» — или смотрите без камеры.`
       : `Что-то пошло не так.<br><small>${String(e.message || e).replace(/[<&]/g, '')}</small>`);
     panel.textContent = `сборка ${BUILD}\nОшибка запуска: ${e.message}\n` + LOGS.join('\n');
   }
 }
+async function start3d() {
+  MODE3D = true;
+  UI.starting(false);
+  // начальный вид — на освещённую сторону, чуть сбоку от полудня, чтобы был виден терминатор (как дневная Земля в оригинале)
+  const su = sunECI(clock().t);
+  ORB = createOrbit3D(canvas, R.earthFrame(), { yaw: Math.atan2(su[1], su[0]) - 0.5 });
+  UI.started(false); window.LAB.ORB = ORB;
+  log('режим без камеры');
+  requestAnimationFrame(loop3d);
+  setInterval(panelTick, 1000);
+}
 UI.startBtn.onclick = start;
+UI.btn3d.style.display = '';
+UI.btn3d.onclick = start3d;
 $('save').onclick = saveRecord;
 $('clear').onclick = clearRecord;
 $('vid').onclick = () => recordVideo($('vid'));
@@ -491,3 +531,4 @@ try { prepare(); } catch (e) {
   S.errs++; log('подготовка:', e.message || e);
   UI.showError(`Что-то пошло не так.<br><small>${String(e.message || e).replace(/[<&]/g, '')}</small>`);
 }
+if (Q.get('mode') === '3d' && R) start3d();                     // ссылка сразу в режим без камеры (как в оригинале)

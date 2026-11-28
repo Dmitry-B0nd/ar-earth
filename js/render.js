@@ -129,16 +129,37 @@ function frameMesh(w) {
 const mul4 = (a, b) => { const o = new Array(16); for (let c = 0; c < 4; c++) for (let r = 0; r < 4; r++) { let s = 0; for (let k = 0; k < 4; k++) s += a[k * 4 + r] * b[c * 4 + k]; o[c * 4 + r] = s; } return o; };
 const norm3 = (v) => { const n = Math.hypot(v[0], v[1], v[2]); return [v[0] / n, v[1] / n, v[2] / n]; };
 
-import { createSats } from './sats.js?v=0.28';
-import { gmst, sunECI } from './orbit.js?v=0.28';
-import { RS_GLSL, setRS, rsUniforms, inv4 } from './rshutter.js?v=0.28';
-import { createPlaces } from './places.js?v=0.28';
+import { createSats } from './sats.js?v=0.29';
+import { gmst, sunECI } from './orbit.js?v=0.29';
+import { RS_GLSL, setRS, rsUniforms, inv4 } from './rshutter.js?v=0.29';
+import { createPlaces } from './places.js?v=0.29';
 
 export function createRenderer(canvas, o = {}) {
   const opt = { sun: [-0.6, -0.5, -0.65], tilt: 23.4, dayLen: 60, cloudLen: 400, halo: true, frame: true, clock: null, lights: 1.3, ...o };   // солнце — в осях листа
   const gl = canvas.getContext('webgl', { antialias: true, alpha: false, depth: true, powerPreference: 'low-power', preserveDrawingBuffer: false, desynchronized: false });
   if (!gl) throw new Error('WebGL недоступен');
   const pBg = prog(gl, VS_BG, FS_BG), pM = prog(gl, VS_M, FS_M);
+  // звёзды для режима «без камеры»: ~1500 точек на далёкой сфере (только поворот камеры, без сдвига)
+  const VS_ST = `attribute vec3 p; uniform mat4 P; uniform mat3 Rv; uniform float sz; varying float b;
+    void main() { gl_Position = P * vec4(Rv * p * 40.0, 1.0); gl_PointSize = sz * (0.6 + 0.8 * fract(p.x * 91.7 + p.y * 37.3)); b = 0.45 + 0.55 * fract(p.z * 53.1 + p.x * 17.9); }`;
+  const FS_ST = `precision mediump float; varying float b; void main() { vec2 d = gl_PointCoord - 0.5; if (dot(d, d) > 0.25) discard; gl_FragColor = vec4(vec3(0.667, 0.706, 0.8) * b, 1.0); }`;
+  let pSt = null, stBuf = null;
+  function drawStars(P, R) {
+    if (!pSt) {
+      pSt = prog(gl, VS_ST, FS_ST); stBuf = gl.createBuffer();
+      const N = 1500, a = new Float32Array(N * 3); let seed = 7;
+      const rnd = () => { seed = (seed * 16807) % 2147483647; return seed / 2147483647; };
+      for (let i = 0; i < N; i++) { const z = 2 * rnd() - 1, ph = 2 * Math.PI * rnd(), r = Math.sqrt(1 - z * z); a.set([r * Math.cos(ph), r * Math.sin(ph), z], i * 3); }
+      gl.bindBuffer(gl.ARRAY_BUFFER, stBuf); gl.bufferData(gl.ARRAY_BUFFER, a, gl.STATIC_DRAW);
+    }
+    gl.useProgram(pSt);
+    gl.uniformMatrix4fv(gl.getUniformLocation(pSt, 'P'), false, P);
+    gl.uniformMatrix3fv(gl.getUniformLocation(pSt, 'Rv'), false, [R[0], R[3], R[6], R[1], R[4], R[7], R[2], R[5], R[8]]);
+    gl.uniform1f(gl.getUniformLocation(pSt, 'sz'), 1.5 * dpr);
+    const ap = gl.getAttribLocation(pSt, 'p');
+    gl.bindBuffer(gl.ARRAY_BUFFER, stBuf); gl.enableVertexAttribArray(ap); gl.vertexAttribPointer(ap, 3, gl.FLOAT, false, 0, 0);
+    gl.drawArrays(gl.POINTS, 0, 1500); gl.disableVertexAttribArray(ap);
+  }
   const quadBuf = gl.createBuffer(); gl.bindBuffer(gl.ARRAY_BUFFER, quadBuf); gl.bufferData(gl.ARRAY_BUFFER, new Float32Array([-1, -1, 1, -1, -1, 1, 1, 1]), gl.STATIC_DRAW);
   const mesh = (m) => {
     const b = { p: gl.createBuffer(), n: gl.createBuffer(), i: gl.createBuffer(), count: m.idx.length };
@@ -263,14 +284,18 @@ export function createRenderer(canvas, o = {}) {
     });
     return out.sort((a, b) => a.d - b.d);
   }
-  // кадр + сцена. slot — запись кольца; pose — { R, t } или null; f — фокус кадра в пикселях
+  // кадр + сцена. slot — запись кольца; pose — { R, t } или null; f — фокус кадра в пикселях.
+  // Режим «без камеры»: slot = { virtual: true, fov } — вместо кадра тёмный фон и звёзды, «кадр» — сам холст.
   function draw(slot, pose, f, blank) {
     resize();
     const cw = canvas.width, ch = canvas.height;
     gl.viewport(0, 0, cw, ch);
     gl.disable(gl.DEPTH_TEST);
-    if (!slot || slot.n < 0 || blank) { gl.clearColor(0, 0, 0, 1); gl.clear(gl.COLOR_BUFFER_BIT); return; }
-    const vw = slot.w, vh = slot.h, s = Math.max(cw / vw, ch / vh);
+    const virt = !!(slot && slot.virtual);
+    if (!slot || (!virt && slot.n < 0) || blank) { gl.clearColor(0, 0, 0, 1); gl.clear(gl.COLOR_BUFFER_BIT); return; }
+    if (virt) { f = ch / 2 / Math.tan(slot.fov * Math.PI / 360); gl.clearColor(3 / 255, 6 / 255, 15 / 255, 1); gl.clear(gl.COLOR_BUFFER_BIT); }
+    const vw = virt ? cw : slot.w, vh = virt ? ch : slot.h, s = Math.max(cw / vw, ch / vh);
+    if (!virt) {
     const fw = cw / s / vw, fh = ch / s / vh;                 // видимая доля кадра
     gl.useProgram(pBg);
     gl.bindBuffer(gl.ARRAY_BUFFER, quadBuf);
@@ -281,12 +306,14 @@ export function createRenderer(canvas, o = {}) {
     gl.uniform1i(gl.getUniformLocation(pBg, 'tex'), 0);
     gl.drawArrays(gl.TRIANGLE_STRIP, 0, 4);
     gl.disableVertexAttribArray(ap);
+    }
     if (!pose) return;
     // проекция: точка камеры (x, y, z), ось y вниз → клип
     const a = 2 * s * f / cw, b = 2 * s * f / ch, n = 0.05, F = 50;
     const P = [a, 0, 0, 0, 0, -b, 0, 0, 0, 0, (F + n) / (F - n), 1, 0, 0, -2 * F * n / (F - n), 0];   // по столбцам
     const R = pose.R, t = pose.t;
     const M = [R[0], R[3], R[6], 0, R[1], R[4], R[7], 0, R[2], R[5], R[8], 0, t[0], t[1], t[2], 1];
+    if (virt) drawStars(P, R);
     // бегущий затвор при рисовании: pose.prev — поза на pose.rs.dt мс раньше, pose.rs.k — время считывания (мс)
     let rs = null;
     if (pose.prev && pose.rs && (pose.rs.k[0] || pose.rs.k[1])) {
@@ -305,7 +332,7 @@ export function createRenderer(canvas, o = {}) {
       gl.bindBuffer(gl.ARRAY_BUFFER, m.n); gl.enableVertexAttribArray(ln); gl.vertexAttribPointer(ln, 3, gl.FLOAT, false, 0, 0);
       gl.bindBuffer(gl.ELEMENT_ARRAY_BUFFER, m.i); gl.drawElements(gl.TRIANGLES, m.count, gl.UNSIGNED_SHORT, 0);
     };
-    if (opt.frame) drawMesh(frame, [1.0, 0.8, 0.1, 1], 0);
+    if (opt.frame && !virt) drawMesh(frame, [1.0, 0.8, 0.1, 1], 0);
     gl.disableVertexAttribArray(lp); gl.disableVertexAttribArray(ln);
     // время: модельные часы (opt.clock) — Земля по звёздному времени, Солнце по дате; без часов — как раньше
     const wall = performance.now(), ck = opt.clock ? opt.clock() : null;
@@ -375,5 +402,7 @@ export function createRenderer(canvas, o = {}) {
     const X = X0.map((v, i) => v * c + Y0[i] * s), Y = Y0.map((v, i) => -X0[i] * s + v * c);
     return [X[0] * r, X[1] * r, X[2] * r, 0, Y[0] * r, Y[1] * r, Y[2] * r, 0, Z[0] * r, Z[1] * r, Z[2] * r, 0, 0, 0, -0.55, 1];
   }
-  return { gl, upload, draw, ring, setDpr(d) { dpr = d; }, loadEarth, tex, opt, setSats, get sats() { return sats; }, get places() { return places; }, pick };
+  // центр Земли и её ось (на север) в осях листа — для камеры режима «без камеры»
+  const earthFrame = () => { const E = earthModel(0); return { c: [E[12], E[13], E[14]], n: norm3([E[8], E[9], E[10]]), a: norm3([E[0], E[1], E[2]]) }; };
+  return { gl, upload, draw, ring, earthFrame, setDpr(d) { dpr = d; }, loadEarth, tex, opt, setSats, get sats() { return sats; }, get places() { return places; }, pick };
 }

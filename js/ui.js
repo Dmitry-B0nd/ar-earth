@@ -3,6 +3,13 @@
 // «камера не отвечает». Только HTML и CSS поверх холста — сцене и зрению ничего не стоит.
 const $ = (id) => document.getElementById(id);
 
+// перезапуск страницы в нужном режиме (как в оригинале): ?mode=3d — без камеры
+export function reloadMode(mode) {
+  const u = new URL(location.href);
+  if (mode) u.searchParams.set('mode', mode); else u.searchParams.delete('mode');
+  location.href = u.toString();
+}
+
 export function createUI({ onView }) {
   const overlay = $('overlay'), msg = $('msg'), progress = $('progress'), startBtn = $('startBtn'), btn3d = $('btn3d');
   const status = $('status'), hint = $('hint'), legend = $('legend'), freezeBtn = $('freezeBtn'), viewBtn = $('viewBtn'), viewPanel = $('viewPanel'), stall = $('stall');
@@ -17,19 +24,23 @@ export function createUI({ onView }) {
     msg.innerHTML = html;
     overlay.style.display = 'flex';
     startBtn.textContent = 'Попробовать снова'; startBtn.disabled = false; btn3d.disabled = false;
-    if (retry) startBtn.onclick = () => location.reload();
+    if (retry) { startBtn.onclick = () => reloadMode(null); btn3d.onclick = () => reloadMode('3d'); btn3d.style.display = ''; }
     status.style.display = 'none';
   }
-  function starting() { startBtn.disabled = true; btn3d.disabled = true; startBtn.textContent = 'Загрузка…'; }
-  function started() {
+  function starting(ar = true) { startBtn.disabled = true; btn3d.disabled = true; (ar ? startBtn : btn3d).textContent = 'Загрузка…'; }
+  // ar = false — режим «без камеры»: без плашки, подсказки и «Заморозить»
+  let isAR = true;
+  function started(ar = true) {
+    isAR = ar;
     overlay.style.display = 'none';
-    status.style.display = 'block'; legend.style.display = 'flex'; freezeBtn.style.display = 'block'; viewBtn.style.display = 'block';
+    status.style.display = ar ? 'block' : 'none'; legend.style.display = 'flex'; freezeBtn.style.display = ar ? 'block' : 'none'; viewBtn.style.display = 'block';
     document.body.classList.add('running'); hiddenSince = performance.now();
   }
 
   // --- плашка и подсказка: по тому, есть ли сцена на показанном кадре ---
   let found = false, lastSeen = 0, hiddenSince = performance.now();
   function tick(now, visible, active) {
+    if (!isAR) return;
     if (visible) { lastSeen = now; hiddenSince = 0; } else if (!hiddenSince) hiddenSince = now;
     const f = visible || now - lastSeen < 400;                         // короткие провалы плашку не дёргают
     if (f !== found) { found = f; status.textContent = f ? 'Метка найдена' : 'Ищу метку…'; status.classList.toggle('found', f); }
@@ -65,7 +76,8 @@ export function createUI({ onView }) {
       <div class="row"><div class="lbl">Малые спутники</div>${seg('small', [['all', `Все${counts.small ? ` (${counts.small})` : ''}`], ['cube', `Кубсаты${counts.cube ? ` (${counts.cube})` : ''}`], ['none', 'Скрыть']])}</div>
       <div class="row"><div class="lbl">Станции и метеоспутники</div>${seg('context', [[true, 'Показать'], [false, 'Скрыть']])}</div>
       <div class="row"><div class="lbl">Точки на Земле</div>${seg('poi', [[true, 'Показать'], [false, 'Скрыть']])}</div>
-      <div class="row"><button class="now">Вернуть текущее время</button></div>`;
+      <div class="row"><button class="now">Вернуть текущее время</button></div>
+      <div class="row"><button class="now mode">${isAR ? 'Смотреть без камеры' : 'Включить камеру (AR)'}</button></div>`;
     viewPanel.querySelectorAll('.seg button').forEach((b) => {
       b.onclick = () => {
         const key = b.parentNode.dataset.key, raw = b.dataset.v;
@@ -73,7 +85,8 @@ export function createUI({ onView }) {
         save(); renderPanel(); onView(view, key);
       };
     });
-    viewPanel.querySelector('.now').onclick = () => onView(view, 'now');
+    viewPanel.querySelector('.now:not(.mode)').onclick = () => onView(view, 'now');
+    viewPanel.querySelector('.mode').onclick = () => onView(view, 'mode');
   }
   viewBtn.onclick = (e) => { e.stopPropagation(); const on = viewPanel.style.display !== 'block'; if (on) renderPanel(); viewPanel.style.display = on ? 'block' : 'none'; };
   // нажатие мимо панели — закрыть её
