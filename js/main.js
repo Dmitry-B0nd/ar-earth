@@ -1,18 +1,19 @@
 // Лаборатория браузерного AR для слабых телефонов: главный поток.
 // Камера → кадр в текстуру (для показа) и в фоновый поток (для зрения) → поза → показ кадра, для которого поза уже есть.
-import { BUILD } from './build.js?v=0.29';
-import { createRenderer } from './render.js?v=0.29';
-import { createPoseTrack } from './pose.js?v=0.29';
-import { createCard } from './card.js?v=0.29';
-import { createUI, reloadMode } from './ui.js?v=0.29';
-import { createOrbit3D } from './orbit3d.js?v=0.29';
-import { sunECI } from './orbit.js?v=0.29';
+import { BUILD } from './build.js?v=0.31';
+import { createRenderer } from './render.js?v=0.31';
+import { createPoseTrack } from './pose.js?v=0.31';
+import { createCard } from './card.js?v=0.31';
+import { createUI, reloadMode } from './ui.js?v=0.31';
+import { createOrbit3D } from './orbit3d.js?v=0.31';
+import { sunECI } from './orbit.js?v=0.31';
 
 const Q = new URLSearchParams(location.search);
 // как отдавать кадр в поток: кадром камеры (MediaStreamTrackProcessor — Chrome на Android) или картинкой (остальные).
 // Выбирается один раз при запуске; ?cap=bitmap / ?cap=vf — принудительно.
 let CAP = Q.get('cap') || ('MediaStreamTrackProcessor' in window ? 'vf' : 'bitmap');
-const CAMW = +Q.get('w') || 640, CAMH = +Q.get('h') || 480, CAMFPS = +Q.get('fps') || 30;
+const CAMW = +Q.get('w') || 640, CAMH = +Q.get('h') || 480;
+let CAMFPS = +Q.get('fps') || 30;
 const FOV = +Q.get('fov') || 66;                          // угол обзора по длинной стороне (не измерен — принят)
 const MAXDELAY = 160;                                     // мс: дольше кадр не ждёт своей позы
 // Опыт (выбирается один раз адресом): ?edge=stable — устойчивый набор краёв (не помог, оставлен для сравнения).
@@ -138,6 +139,7 @@ async function openCamera() {
   } catch (e) { log('getCapabilities:', e.message); }
   const canExp = CAPS && CAPS.exposureTime && Array.isArray(CAPS.exposureMode) && CAPS.exposureMode.includes('manual');
   if (EXP && !canExp) { log('ручной выдержки камера не даёт — оставляю автоматику'); EXP = 0; }
+  if (!EXP && !Q.get('fps')) try60();                    // выдержку не задаём (камера не даёт или ?exp=0) — пробуем 60 к/с
   if (EXP) { camReady = false; setExposure(EXP).finally(() => setTimeout(() => { camReady = true; }, 250)); }   // в фоне: кадры уже идут
 }
 // Ручная выдержка (опыт ?exp=N, N в единицах 100 мкс: 80 = 8 мс). Чтобы картинка не потемнела, светочувствительность
@@ -156,6 +158,28 @@ async function setExposure(E) {
   } catch (e) { log('выдержку задать не вышло:', e.message); }
 }
 let CAPS = null;
+// Камера без ручной выдержки (iPhone и др.; на «дурном» так же с ?exp=0 — проверка слабого телефона): автоматика при 30 к/с держит выдержку до 1/30 с, и при быстрых движениях
+// кадр смазан. При 60 к/с выдержка не длиннее 1/60 с (iPhone, 0.29: потерь листа при быстрых движениях 11,7 → 0,3 %,
+// дрожь вдвое меньше). Просим 60, если камера умеет, и после ~2 с слежения проверяем, тянет ли телефон: зрение
+// не дольше 12 мс на кадр, разобрано не меньше 85 % кадров, снятие кадра на главном потоке не дольше 5 мс — иначе 30.
+async function try60() {
+  const fr = CAPS && CAPS.frameRate;
+  if (!fr || !(fr.max >= 55)) return;
+  try { await track.applyConstraints({ width: { ideal: CAMW }, height: { ideal: CAMH }, frameRate: { ideal: 60 } }); } catch (e) { log('60 к/с не вышло:', e.message); return; }
+  CAMFPS = 60;
+  log('выдержки нет — прошу 60 к/с, стоит', (track.getSettings().frameRate || 0).toFixed(0));
+  let s0 = null;
+  const check = setInterval(async () => {
+    if (!s0) { if (S.track > 0) s0 = { ...S }; return; }
+    if (S.track - s0.track < 120) return;
+    clearInterval(check);
+    const res = S.res - s0.res, share = res / Math.max(1, S.frames - s0.frames), vis = (S.visMs - s0.visMs) / Math.max(1, res);
+    const grab = (S.mainGrab - s0.mainGrab) / Math.max(1, S.sent - s0.sent);
+    const ok = share >= 0.85 && vis <= 12 && grab <= 5;
+    log(`60 к/с: разобрано ${(100 * share).toFixed(0)} %, зрение ${vis.toFixed(1)} мс, снятие ${grab.toFixed(1)} мс —`, ok ? 'оставляю' : 'тяжело, возвращаю 30');
+    if (!ok) { try { await track.applyConstraints({ width: { ideal: CAMW }, height: { ideal: CAMH }, frameRate: { ideal: 30 } }); CAMFPS = 30; } catch (e) { log('вернуть 30 к/с не вышло:', e.message); } }
+  }, 250);
+}
 function gpuName() { try { const gl = R.gl, e = gl.getExtension('WEBGL_debug_renderer_info'); return e ? gl.getParameter(e.UNMASKED_RENDERER_WEBGL) : gl.getParameter(gl.RENDERER); } catch (e) { return ''; } }
 function rsOpt(w, h) {
   if (RSQ === '0') return { off: true };
