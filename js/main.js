@@ -1,12 +1,12 @@
 // Лаборатория браузерного AR для слабых телефонов: главный поток.
 // Камера → кадр в текстуру (для показа) и в фоновый поток (для зрения) → поза → показ кадра, для которого поза уже есть.
-import { BUILD } from './build.js?v=0.31';
-import { createRenderer } from './render.js?v=0.31';
-import { createPoseTrack } from './pose.js?v=0.31';
-import { createCard } from './card.js?v=0.31';
-import { createUI, reloadMode } from './ui.js?v=0.31';
-import { createOrbit3D } from './orbit3d.js?v=0.31';
-import { sunECI } from './orbit.js?v=0.31';
+import { BUILD } from './build.js?v=0.33';
+import { createRenderer } from './render.js?v=0.33';
+import { createPoseTrack } from './pose.js?v=0.33';
+import { createCard } from './card.js?v=0.33';
+import { createUI, reloadMode } from './ui.js?v=0.33';
+import { createOrbit3D } from './orbit3d.js?v=0.33';
+import { sunECI } from './orbit.js?v=0.33';
 
 const Q = new URLSearchParams(location.search);
 // как отдавать кадр в поток: кадром камеры (MediaStreamTrackProcessor — Chrome на Android) или картинкой (остальные).
@@ -170,13 +170,16 @@ async function try60() {
   log('выдержки нет — прошу 60 к/с, стоит', (track.getSettings().frameRate || 0).toFixed(0));
   let s0 = null;
   const check = setInterval(async () => {
-    if (!s0) { if (S.track > 0) s0 = { ...S }; return; }
+    if (!s0) { if (S.track > 0) s0 = { ...S, at: performance.now() }; return; }
     if (S.track - s0.track < 120) return;
     clearInterval(check);
     const res = S.res - s0.res, share = res / Math.max(1, S.frames - s0.frames), vis = (S.visMs - s0.visMs) / Math.max(1, res);
     const grab = (S.mainGrab - s0.mainGrab) / Math.max(1, S.sent - s0.sent);
+    const fps = (S.frames - s0.frames) / ((performance.now() - s0.at) / 1000);
+    // сколько кадров дошло на самом деле: камера может сказать «60», а давать 20 («дурной» с автоматикой, 0.31).
+    // Решение от этого не зависит: мало кадров может быть и потому, что телефон не успевает их забирать.
     const ok = share >= 0.85 && vis <= 12 && grab <= 5;
-    log(`60 к/с: разобрано ${(100 * share).toFixed(0)} %, зрение ${vis.toFixed(1)} мс, снятие ${grab.toFixed(1)} мс —`, ok ? 'оставляю' : 'тяжело, возвращаю 30');
+    log(`60 к/с: дошло ${fps.toFixed(0)} к/с, разобрано ${(100 * share).toFixed(0)} %, зрение ${vis.toFixed(1)} мс, снятие ${grab.toFixed(1)} мс —`, ok ? 'оставляю' : 'тяжело, возвращаю 30');
     if (!ok) { try { await track.applyConstraints({ width: { ideal: CAMW }, height: { ideal: CAMH }, frameRate: { ideal: 30 } }); CAMFPS = 30; } catch (e) { log('вернуть 30 к/с не вышло:', e.message); } }
   }, 250);
 }
@@ -492,7 +495,7 @@ addEventListener('resize', () => setTimeout(onOrient, 250));
 
 let texErr = null, SATLIST = [];
 function prepare() {
-  R = createRenderer(canvas, { maxDpr: +Q.get('dpr') || 2, halo: Q.get('halo') !== '0', frame: Q.get('frame') !== '0', clock, places: Q.get('places') !== '0', ...(Q.get('lights') ? { lights: +Q.get('lights') } : {}) });
+  R = createRenderer(canvas, { maxDpr: +Q.get('dpr') || 2, halo: Q.get('halo') !== '0', frame: Q.get('frame') ? Q.get('frame') !== '0' : DEV, clock, places: Q.get('places') !== '0', ...(Q.get('lights') ? { lights: +Q.get('lights') } : {}) });
   CARD = createCard({ R, canvas, clock, log, rec: REC.sel, speed: () => SPEED });
   window.LAB = { R, CARD, UI, CARD_list: () => SATLIST };                                                            // для проверок из консоли
   if (R.places) { UI.expect(1); loadPOI(); } else log('точки на Земле: выключены');
