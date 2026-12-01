@@ -46,6 +46,7 @@ self.onmessage = async (ev) => {
   const m = ev.data;
   const mod = await ready;
   if (m.type === 'cfg') { vision = mod.createVision(m.opt || {}); vision.setCamera(m.W, m.H, m.f); return; }
+  if (m.type === 'focal') { if (vision) vision.setFocal(m.f); return; }
   if (m.type !== 'frame' || !vision) { if (m.bmp) m.bmp.close(); if (m.frame) m.frame.close(); return; }
   const t0 = performance.now();
   let g, r = m.roi;
