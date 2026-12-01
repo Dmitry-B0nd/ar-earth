@@ -1,6 +1,6 @@
 // Поза листа: (1) оценка по одному распознаванию — в фоновом потоке; (2) сглаживание поворота и показ
 // кадров между распознаваниями — в главном потоке. Без датчиков, без прогнозов, без переключения режимов.
-import { poseFromH, flipPose, refinePose, quatFromR, rFromQuat, slerp, quatAngle, angleBetween, project } from './geom.js?v=0.37';
+import { poseFromH, flipPose, refinePose, quatFromR, rFromQuat, slerp, quatAngle, angleBetween, project } from './geom.js?v=0.38';
 
 // ---------- (1) оценка позы по распознаванию ----------
 export function createPoseEstimator(o = {}) {
@@ -16,6 +16,8 @@ export function createPoseEstimator(o = {}) {
   let prev = null;     // { tf, R, t }
   const st = { alt: 0, rej: 0, err: 0, n: 0 };
   function setCamera(w, h, f0) { cx = (w - 1) / 2; cy = (h - 1) / 2; f = f0; prev = null; }
+  // плавная смена угла обзора: прежняя поза остаётся подсказкой (шаги малые)
+  function setFocal(f0) { f = f0; }
 
   // det: { tf, H, pts, n, tags }. Возвращает { R, t, err } или null.
   function estimate(det) {
@@ -46,7 +48,7 @@ export function createPoseEstimator(o = {}) {
     prev = { tf: det.tf, R: pick.R, t: pick.t };
     return { R: pick.R, t: pick.t, err: pick.err };
   }
-  return { setCamera, estimate, st, opt, reset() { prev = null; } };
+  return { setCamera, setFocal, estimate, st, opt, reset() { prev = null; } };
 }
 
 // ---------- (2) сглаживание и показ ----------
@@ -71,7 +73,7 @@ export function createPoseTrack(o = {}) {
   const list = [];             // [{ tf, q, t }]
   let flt = null;              // { tf, q, vr, px, vi }
   let dtAvg = 50;              // обычный промежуток между позами, мс
-  function add(tf, R, t, px) {
+  function add(tf, R, t, px, f) {
     const q = quatFromR(R);
     if (!flt || tf - flt.tf > opt.reset || tf <= flt.tf) { flt = { tf, q, vr: 0, px, vi: 1e3 }; list.length = 0; }
     else {
@@ -89,21 +91,22 @@ export function createPoseTrack(o = {}) {
       flt.q = slerp(flt.q, q, alphaF(fc, dt));
       flt.tf = tf; flt.px = px;
     }
-    list.push({ tf, q: flt.q, t: t.slice(), px });
+    list.push({ tf, q: flt.q, t: t.slice(), px, f });
     if (list.length > 40) list.shift();
   }
   // поза для кадра tf: { R, t } или null (сцену не показывать)
   function poseAt(tf) {
     let a = null, b = null;
     for (let i = list.length - 1; i >= 0; i--) { if (list[i].tf > tf + 0.5) { b = list[i]; continue; } a = list[i]; break; }
-    if (a && tf - a.tf <= 0.5) return { R: rFromQuat(a.q), t: a.t };          // поза этого самого кадра
+    // f — фокус, с которым посчитана поза: рисовать её надо с ним же (иначе при смене угла лист на миг «прыгает»)
+    if (a && tf - a.tf <= 0.5) return { R: rFromQuat(a.q), t: a.t, f: a.f };          // поза этого самого кадра
     let fast = false;
     if (a && b && a.px && b.px) { let m = 0; for (let i = 0; i < 8; i += 2) m = Math.max(m, Math.hypot(b.px[i] - a.px[i], b.px[i + 1] - a.px[i + 1])); fast = m > opt.fastPx; }
     if (a && b && b.tf - a.tf <= (fast ? Math.min(opt.gap, opt.fastGapK * dtAvg) : opt.gap)) {
       const w = (tf - a.tf) / Math.max(1, b.tf - a.tf);
-      return { R: rFromQuat(slerp(a.q, b.q, w)), t: [0, 1, 2].map((i) => a.t[i] + (b.t[i] - a.t[i]) * w) };
+      return { R: rFromQuat(slerp(a.q, b.q, w)), t: [0, 1, 2].map((i) => a.t[i] + (b.t[i] - a.t[i]) * w), f: a.f && b.f ? a.f + (b.f - a.f) * w : a.f };
     }
-    if (a && !b && tf - a.tf <= opt.hold) return { R: rFromQuat(a.q), t: a.t };
+    if (a && !b && tf - a.tf <= opt.hold) return { R: rFromQuat(a.q), t: a.t, f: a.f };
     return null;
   }
   const covered = (tf) => list.length > 0 && list[list.length - 1].tf >= tf - 0.5;

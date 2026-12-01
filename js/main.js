@@ -1,13 +1,13 @@
 // Лаборатория браузерного AR для слабых телефонов: главный поток.
 // Камера → кадр в текстуру (для показа) и в фоновый поток (для зрения) → поза → показ кадра, для которого поза уже есть.
-import { BUILD } from './build.js?v=0.37';
-import { createRenderer } from './render.js?v=0.37';
-import { createPoseTrack } from './pose.js?v=0.37';
-import { createCard } from './card.js?v=0.37';
-import { createUI, reloadMode } from './ui.js?v=0.37';
-import { createOrbit3D } from './orbit3d.js?v=0.37';
-import { sunECI } from './orbit.js?v=0.37';
-import { createFocal, fovOf } from './focal.js?v=0.37';
+import { BUILD } from './build.js?v=0.38';
+import { createRenderer } from './render.js?v=0.38';
+import { createPoseTrack } from './pose.js?v=0.38';
+import { createCard } from './card.js?v=0.38';
+import { createUI, reloadMode } from './ui.js?v=0.38';
+import { createOrbit3D } from './orbit3d.js?v=0.38';
+import { sunECI } from './orbit.js?v=0.38';
+import { createFocal, fovOf } from './focal.js?v=0.38';
 
 const Q = new URLSearchParams(location.search);
 // как отдавать кадр в поток: кадром камеры (MediaStreamTrackProcessor — Chrome на Android) или картинкой (остальные).
@@ -20,7 +20,8 @@ let CAMFPS = +Q.get('fps') || 30;
 // ?fov=89 — задать вручную (тогда только меряем и пишем в журнал); ?fcal=0 — не уточнять; ?fcal=reset — забыть измеренное.
 const FOVQ = +Q.get('fov') || 0, FOV0 = FOVQ || 66;
 const FCALQ = Q.get('fcal');
-const FI = { key: '', src: '', F: null, switchId: 0, ch: [], init: 0 };
+const FI = { key: '', src: '', F: null, ch: [], init: 0, ramp: null, sent: 0 };
+const FRAMP = 1200;                                        // мс: за сколько угол переходит к новому значению
 const MAXDELAY = 160;                                     // мс: дольше кадр не ждёт своей позы
 // Опыт (выбирается один раз адресом): ?edge=stable — устойчивый набор краёв (не помог, оставлен для сравнения).
 const VOPT = { stableEdges: Q.get('edge') === 'stable' };
@@ -209,15 +210,21 @@ function focalStep(m) {
   if (!r.sane || FOVQ) return;
   if (FI.key) try { localStorage.setItem(FI.key, JSON.stringify({ f: +r.med.toFixed(1), n: r.n })); } catch (e) { }
   if (!r.apply) return;
-  f0 = r.f; FI.src = 'измерен'; FI.ch.push([+m.tf.toFixed(1), +f0.toFixed(1)]);
-  FI.switchId = frameId;                 // ответы на уже отправленные кадры ещё со старым углом
-  // T.reset() не нужен: расстояние в позе не сглаживается, поворот сглаживается и догонит за пару кадров — без мигания сцены
-  worker.postMessage({ type: 'focal', f: f0 });
+  FI.src = 'измерен'; FI.ch.push([+m.tf.toFixed(1), +r.f.toFixed(1)]);
+  // переход не скачком, а за FRAMP мс: размер Земли меняется плавно; каждая поза рисуется со своим фокусом
+  FI.ramp = { from: f0, to: r.f, t0: performance.now() };
+}
+function focalRamp(now) {
+  const g = FI.ramp; if (!g) return;
+  const u = Math.min(1, (now - g.t0) / FRAMP), e = u * u * (3 - 2 * u);
+  f0 = g.from + (g.to - g.from) * e;
+  if (u >= 1) { f0 = g.to; FI.ramp = null; }
+  if (Math.abs(f0 - FI.sent) > 0.1 || !FI.ramp) { FI.sent = f0; worker.postMessage({ type: 'focal', f: f0 }); }
 }
 function setSize(w, h) {
   if (!w || !h || (w === vw && h === vh)) return;
   vw = w; vh = h; f0 = (Math.max(w, h) / 2) / Math.tan(FOV0 * Math.PI / 360);
-  FI.src = FOVQ ? 'задан' : 'принят'; FI.ch = []; FI.switchId = 0;
+  FI.src = FOVQ ? 'задан' : 'принят'; FI.ch = []; FI.ramp = null;
   let mem = null;
   if (!FOVQ && FCALQ !== '0') {
     const dev = (track && track.getSettings && track.getSettings().deviceId) || '';
@@ -225,7 +232,7 @@ function setSize(w, h) {
     try { if (FCALQ === 'reset') localStorage.removeItem(FI.key); else mem = JSON.parse(localStorage.getItem(FI.key) || 'null'); } catch (e) { }
     if (mem && mem.f > 0) { f0 = mem.f; FI.src = 'из памяти'; log('угол обзора: из памяти', fovOf(f0, w, h).toFixed(1) + '°, фокус', f0.toFixed(0), 'px'); }
   }
-  FI.init = f0;
+  FI.init = f0; FI.sent = f0;
   FI.F = FCALQ === '0' ? null : createFocal({ W: w, H: h, f: f0, fromMemory: !!mem });
   T.reset(); roiNext = null;
   VOPT.rs = rsOpt(w, h);
@@ -315,15 +322,16 @@ function onResult(m) {
   S.lastRes = m; roiNext = m.roiNext;
   if (m.tf > lastAnsTf) lastAnsTf = m.tf;
   if (REC.det.length < RECMAX) REC.det.push({
-    tf: +m.tf.toFixed(1), t: Math.round(now), n: m.n, tags: m.tags, err: +(m.err || 0).toFixed(3), mode: m.mode,
+    tf: +m.tf.toFixed(1), t: Math.round(now), n: m.n, tags: m.tags, err: +(m.err || 0).toFixed(3), mode: m.mode, f: m.f ? +m.f.toFixed(1) : undefined,
     H: m.H ? m.H.map((v) => +v.toPrecision(7)) : null, pts: m.pts ? m.pts.map((v) => +v.toFixed(2)) : null,
     ms: { grab: +m.grabMs.toFixed(1), vis: +m.visMs.toFixed(1), acq: +m.ms.acq.toFixed(1), coarse: +(m.ms.coarse || 0).toFixed(1), q: s ? +(now - s.t0).toFixed(1) : 0 },
     rs: m.rs, roi: [m.roi.x, m.roi.y, m.roi.w, m.roi.h], cell: +(m.cellPx || 0).toFixed(2), used: m.used, found: m.tr && m.tr.edges, vis: m.tr && m.tr.vis, rej: m.tr && m.tr.rej, why: m.why || undefined,
   });
   // углы листа на кадре — для правила «при быстром движении достраивать позу только через короткий промежуток»
   // (с 0.5 их сюда не передавали, и правило на странице не работало — только в прогоне по записям)
-  if (m.R && m.id > FI.switchId) T.add(m.tf, m.R, m.t, m.H ? cornersPx(m.H) : undefined);   // ответы, посчитанные со старым углом, не берём
+  if (m.R) T.add(m.tf, m.R, m.t, m.H ? cornersPx(m.H) : undefined, m.f || f0);   // поза рисуется с тем фокусом, с которым посчитана
   if (m.R && m.H && FI.F) focalStep(m);
+  focalRamp(now);
   if (m.rs) {
     RSI.k = m.rs;
     if (RSI.key && m.rs[2] > 0.05 && now - RSI.saved > 3000) { RSI.saved = now; try { localStorage.setItem(RSI.key, JSON.stringify({ k: [m.rs[0], m.rs[1]], ev: Math.min(1, m.rs[2]) })); } catch (e) { } }
@@ -342,7 +350,7 @@ function loop(now) {
   UI.setStall(lastCamAt > 0 && !paused && now - lastCamAt > 6000);
   UI.tick(now, visible || UI.frozen, camReady && !paused && !document.body.classList.contains('card-open'));
   if (UI.frozen) {                                               // заморожено: тот же кадр и та же поза, время сцены идёт
-    if (shown && lastPose) { const td = performance.now(); R.draw(shown, lastPose, f0, false); S.drawMs += performance.now() - td; S.draws++; S.shown++; }
+    if (shown && lastPose) { const td = performance.now(); R.draw(shown, lastPose, lastPose.f || f0, false); S.drawMs += performance.now() - td; S.draws++; S.shown++; }
     return;
   }
   // кадр готов к показу, когда для него есть поза или зрение уже ответило по более позднему кадру (тогда своей позы
@@ -374,7 +382,7 @@ function loop(now) {
   S.delay += now - pick.ta; S.draws++;
   lastPose = camReady ? pose : null;
   const td = performance.now();
-  R.draw(pick, camReady ? pose : null, f0, !camReady);
+  R.draw(pick, camReady ? pose : null, (pose && pose.f) || f0, !camReady);
   S.drawMs += performance.now() - td;
   if (REC.show.length < RECMAX) REC.show.push([Math.round(now), +pick.tf.toFixed(1), pose ? 1 : 0, +(performance.now() - td).toFixed(1)]);
 }

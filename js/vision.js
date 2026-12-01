@@ -2,13 +2,13 @@
 //   слежение — края меток около предсказанного положения листа, полное разрешение;
 //   поиск (только когда лист потерян) — js-aruco2 на уменьшенной вдвое картинке, затем то же уточнение краями.
 // На выходе — гомография «лист → пиксели кадра», углы подтверждённых меток и поза листа.
-import { AR, CV } from '../vendor/aruco.mjs?v=0.37';
-import { createTracker, hFrom4, cornersOf } from './track.js?v=0.37';
-import { createPoseEstimator } from './pose.js?v=0.37';
-import { createCoarse } from './coarse.js?v=0.37';
-import { tagCorners } from './board.js?v=0.37';
-import { applyH, fitH } from './geom.js?v=0.37';
-import { createRollingShutter } from './rshutter.js?v=0.37';
+import { AR, CV } from '../vendor/aruco.mjs?v=0.38';
+import { createTracker, hFrom4, cornersOf } from './track.js?v=0.38';
+import { createPoseEstimator } from './pose.js?v=0.38';
+import { createCoarse } from './coarse.js?v=0.38';
+import { tagCorners } from './board.js?v=0.38';
+import { applyH, fitH } from './geom.js?v=0.38';
+import { createRollingShutter } from './rshutter.js?v=0.38';
 
 const now = () => performance.now();
 
@@ -25,8 +25,8 @@ export function createVision(o = {}) {
   let half = null, halfImg = null, halfW = 0, halfH = 0;
 
   function setCamera(w, h, f0) { W = w; Hh = h; f = f0; P.setCamera(w, h, f0); RS.setCamera(w, h); hist.length = 0; }
-  // новый угол обзора (измерен по метке): слежение и затвор не трогаем, поза набирается заново
-  function setFocal(f0) { f = f0; P.setCamera(W, Hh, f0); }
+  // новый угол обзора (измерен по метке): слежение и затвор не трогаем; меняется плавно, малыми шагами
+  function setFocal(f0) { f = f0; P.setFocal(f0); }
 
   // где ждать лист на кадре tf (углы листа) — по двум последним результатам
   function predict(tf) {
@@ -160,5 +160,5 @@ export function createVision(o = {}) {
     hist.push({ tf, c: cornersOf(r.H) }); if (hist.length > 3) hist.shift();
     return out;
   }
-  return { setCamera, setFocal, process, roiFor, predict, st, tracker: T, poseEst: P, rs: RS };
+  return { setCamera, setFocal, focal: () => f, process, roiFor, predict, st, tracker: T, poseEst: P, rs: RS };
 }

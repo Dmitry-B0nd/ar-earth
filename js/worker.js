@@ -63,7 +63,7 @@ self.onmessage = async (ev) => {
   const t2 = performance.now();
   // участок для следующего кадра
   res.roiNext = vision.roiFor(m.tf + (m.dt || 50));
-  res.type = 'res'; res.id = m.id; res.grabMs = t1 - t0; res.visMs = t2 - t1; res.fmt = fmt; res.roi = r;
+  res.f = vision.focal(); res.type = 'res'; res.id = m.id; res.grabMs = t1 - t0; res.visMs = t2 - t1; res.fmt = fmt; res.roi = r;
   res.tr = { why: res.why, used: res.used, edges: vision.tracker.st.n, rms: vision.tracker.st.rms, vis: vision.tracker.st.tagsVis, rej: vision.tracker.st.rej };
   if (res.pts) res.pts = Array.from(res.pts);
   self.postMessage(res);
