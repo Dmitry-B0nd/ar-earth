@@ -1,13 +1,13 @@
 // Лаборатория браузерного AR для слабых телефонов: главный поток.
 // Камера → кадр в текстуру (для показа) и в фоновый поток (для зрения) → поза → показ кадра, для которого поза уже есть.
-import { BUILD } from './build.js?v=0.39';
-import { createRenderer } from './render.js?v=0.39';
-import { createPoseTrack } from './pose.js?v=0.39';
-import { createCard } from './card.js?v=0.39';
-import { createUI, reloadMode } from './ui.js?v=0.39';
-import { createOrbit3D } from './orbit3d.js?v=0.39';
-import { sunECI } from './orbit.js?v=0.39';
-import { createFocal, fovOf } from './focal.js?v=0.39';
+import { BUILD } from './build.js?v=0.40';
+import { createRenderer } from './render.js?v=0.40';
+import { createPoseTrack } from './pose.js?v=0.40';
+import { createCard } from './card.js?v=0.40';
+import { createUI, reloadMode } from './ui.js?v=0.40';
+import { createOrbit3D } from './orbit3d.js?v=0.40';
+import { sunECI } from './orbit.js?v=0.40';
+import { createFocal, fovOf } from './focal.js?v=0.40';
 
 const Q = new URLSearchParams(location.search);
 // как отдавать кадр в поток: кадром камеры (MediaStreamTrackProcessor — Chrome на Android) или картинкой (остальные).
@@ -200,15 +200,15 @@ function rsOpt(w, h) {
   if (RSI.init) log('затвор: из памяти', RSI.init.k.map((v) => v.toFixed(0)).join(', '), 'мс, вес', RSI.init.ev.toFixed(2));
   return { init: RSI.init };
 }
-// угол обзора по метке: решение в точках 90/300/900 годных кадров (см. js/focal.js)
+// угол обзора по метке: решения на среднем расстоянии и вблизи (см. js/focal.js)
 function focalStep(m) {
   const r = FI.F.add(m.H, m.tags, m.R);
   if (!r) return;
   const deg = (f) => fovOf(f, vw, vh).toFixed(1) + '°';
-  log(`угол обзора: ${r.n} кадров — по метке ${deg(r.med)} (фокус ${r.med.toFixed(0)} px, разброс ${(100 * r.iqr).toFixed(0)} %) —`,
+  log(`угол обзора: ${r.n} кадров ${r.pool === 'near' ? 'вблизи' : 'на среднем'} — по метке ${deg(r.med)} (фокус ${r.med.toFixed(0)} px, разброс ${(100 * r.iqr).toFixed(0)} %) —`,
     !r.sane ? 'оценки не согласны, не меняю' : FOVQ ? `задан вручную ${deg(f0)}, не меняю` : r.apply ? `ставлю (было ${deg(f0)})` : `оставляю ${deg(f0)}`);
   if (!r.sane || FOVQ) return;
-  if (FI.key) try { localStorage.setItem(FI.key, JSON.stringify({ f: +r.med.toFixed(1), n: r.n })); } catch (e) { }
+  if (FI.key) try { localStorage.setItem(FI.key, JSON.stringify({ f: +r.f.toFixed(1), pool: r.pool, n: r.n })); } catch (e) { }
   if (!r.apply) return;
   FI.src = 'измерен'; FI.ch.push([+m.tf.toFixed(1), +r.f.toFixed(1)]);
   // переход не скачком, а за FRAMP мс: размер Земли меняется плавно; каждая поза рисуется со своим фокусом
@@ -228,12 +228,12 @@ function setSize(w, h) {
   let mem = null;
   if (!FOVQ && FCALQ !== '0') {
     const dev = (track && track.getSettings && track.getSettings().deviceId) || '';
-    FI.key = `lab-f2:${dev.slice(0, 16)}:${w}x${h}`;
+    FI.key = `lab-f3:${dev.slice(0, 16)}:${w}x${h}`;
     try { if (FCALQ === 'reset') localStorage.removeItem(FI.key); else mem = JSON.parse(localStorage.getItem(FI.key) || 'null'); } catch (e) { }
-    if (mem && mem.f > 0) { f0 = mem.f; FI.src = 'из памяти'; log('угол обзора: из памяти', fovOf(f0, w, h).toFixed(1) + '°, фокус', f0.toFixed(0), 'px'); }
+    if (mem && mem.f > 0 && Math.abs(mem.f / f0 - 1) > 0.01) { f0 = mem.f; FI.src = 'из памяти'; log('угол обзора: из памяти', fovOf(f0, w, h).toFixed(1) + '°, фокус', f0.toFixed(0), 'px'); }
   }
   FI.init = f0; FI.sent = f0;
-  FI.F = FCALQ === '0' ? null : createFocal({ W: w, H: h, f: f0, fromMemory: !!mem });
+  FI.F = FCALQ === '0' ? null : createFocal({ W: w, H: h, f: f0 });
   T.reset(); roiNext = null;
   VOPT.rs = rsOpt(w, h);
   worker.postMessage({ type: 'cfg', W: w, H: h, f: f0, opt: VOPT });
@@ -402,7 +402,7 @@ function panelTick() {
   const set = track && track.getSettings ? track.getSettings() : {};
   panel.textContent = (camReady ? '' : 'настраиваю камеру…\n') +
     `сборка ${BUILD} · захват ${CAP === 'vf' ? 'кадр камеры' : 'картинка'} (${S.fmt || '…'})${VOPT.stableEdges ? ' · края: устойч.' : ''}${EXP ? ' · выдержка ' + ((track && track.getSettings && track.getSettings().exposureMode === 'manual') ? (track.getSettings().exposureTime / 10).toFixed(1) + ' мс, iso ' + track.getSettings().iso : 'не задана') : ''}\n` +
-    `угол обзора ${vw ? fovOf(f0, vw, vh).toFixed(0) : '?'}° (${FI.src}${FI.F && !FI.F.st.done && !FOVQ ? `, меряю ${FI.F.st.n}` : ''}) · камера ${vw}×${vh}, заказ ${CAMFPS} к/с (${set.frameRate ? set.frameRate.toFixed(0) : '?'}), факт ${(d('frames') / dt).toFixed(1)} к/с, интервал ${med.toFixed(0)} мс\n` +
+    `угол обзора ${vw ? fovOf(f0, vw, vh).toFixed(0) : '?'}° (${FI.src}${FI.F && !FI.F.st.done && !FOVQ ? `, меряю ${FI.F.st.n}/${FI.F.st.nNear}` : ''}) · камера ${vw}×${vh}, заказ ${CAMFPS} к/с (${set.frameRate ? set.frameRate.toFixed(0) : '?'}), факт ${(d('frames') / dt).toFixed(1)} к/с, интервал ${med.toFixed(0)} мс\n` +
     `зрение ${(d('res') / dt).toFixed(1)}/с: след ${d('track')} смаз ${d('blur')} поиск ${d('acq')} нет ${d('none')} · участок ${S.roi}\n` +
     `  поток ${(d('visMs') / res).toFixed(1)} мс (захват ${(d('grabMs') / res).toFixed(1)}, грубо ${(d('coarseMs') / res).toFixed(1)}, поиск ${(d('acqMs') / res).toFixed(1)}, поза ${(d('poseMs') / res).toFixed(1)}), главный ${(d('mainGrab') / Math.max(1, d('sent'))).toFixed(1)} мс\n` +
     `метки ${m.tags || 0}/${tr.vis || 0} · лист ${sheetPx.toFixed(0)} px, клетка ${(m.cellPx || 0).toFixed(1)} px · края ${tr.used || 0}/${tr.edges || 0}, ошибка ${(m.err || 0).toFixed(2)} px` +

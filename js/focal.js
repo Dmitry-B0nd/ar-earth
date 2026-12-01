@@ -6,27 +6,45 @@
 // даёт два уравнения на одну неизвестную 1/f² (метод Чжана, упрощённый до одного параметра).
 // Каждый годный кадр — своя оценка f, итог — медиана.
 //
-// Годный кадр: видно ≥ 6 меток, лист ≥ 120 px и не меньше 0,4 фокуса по ширине (≈23°; у камеры 66° это ≥ 200 px —
-// около 2,5 ширины листа), наклон к листу ≥ 20° (без наклона f не определяется).
-// Почему 0,4 фокуса (0.39): на маленьком листе перспектива слабая, и оценка смещается по-разному в разных сеансах —
-// у «дурного» при листе 100–150 px она давала 460–475 вместо ~490, а на листе ≥ 200 px — 481–500.
+// Годный кадр: видно ≥ 6 меток, лист ≥ 120 px, наклон к листу ≥ 20° (без наклона f не определяется).
 //
-// Когда решаем — только в трёх точках (90, 300, 900 годных кадров), по всем кадрам с начала сеанса,
-// а не скользящим окном: окно на записях «дышало» на ±10 %.
-// Решение принимается, только если оценки согласны между собой (межквартильный разброс < 10 %)
-// и угол в пределах 50…100°. Первая смена — при отличии > 8 %, уточнения — > 3 %.
-// Если угол уже есть в памяти для этой камеры, первую точку (90) пропускаем.
-// После 900 кадров угол больше не трогаем до конца сеанса.
+// Чем крупнее лист в кадре (ширина листа / фокус), тем сильнее перспектива и тем точнее оценка. На средних расстояниях
+// оценка у обычных камер смещена вниз на 2–6 % («дурной», iPhone: 473–487 вместо ~493), а вблизи сходится (489–505).
+// Ошибка же вредна как раз вблизи: у iPhone фокус 477 вместо ~495 давал Землю в 1,05 раза больше при листе 450–550 px
+// и в 1,23 раза при листе 750+ px — сцена «подпрыгивала к камере» (0.39).
+// Поэтому два набора кадров:
+//   средний (лист ≥ 0,4 фокуса, ≈ 23°): решение в точках 90 / 300 / 900, только если отличие > 8 % —
+//     этого хватает для широких камер (+13…+35 %), а смещение обычных (до 6 %) сюда не проходит;
+//   ближний (лист ≥ 0,8 фокуса, ≈ 44°): точки 60 / 200 / 600, отличие > 4 %. После первого решения по ближнему
+//     средний больше не используется.
+// Решение принимается, только если оценки согласны (межквартильный разброс < 10 %) и угол в пределах 50…100°.
+// Скользящее окно не взято: на записях оно «дышало» на ±10 %.
 
-export function createFocal({ W, H, f, fromMemory = false }) {
+export function createFocal({ W, H, f }) {
   const cx = (W - 1) / 2, cy = (H - 1) / 2, L = Math.max(W, H) / 2;
   const fMin = L / Math.tan(50 * Math.PI / 180), fMax = L / Math.tan(25 * Math.PI / 180);   // 100° … 50°
-  const steps = fromMemory ? [[300, 0.03], [900, 0.03]] : [[90, 0.08], [300, 0.03], [900, 0.03]];
-  const est = [];
-  let cur = f, step = 0;
-  const st = { n: 0, last: null, done: false, events: [] };
+  const pools = {
+    mid: { k: 0.4, steps: [90, 300, 900], thr: 0.08, est: [], step: 0 },
+    near: { k: 0.8, steps: [60, 200, 600], thr: 0.04, est: [], step: 0 },
+  };
+  let cur = f, nearUsed = false;
+  const st = { n: 0, nNear: 0, last: null, done: false, events: [] };
 
-  // det: H (9 чисел), tags, R (поза, 9 чисел). Возвращает { f, med, iqr, n, apply } в точках решения, иначе null.
+  function decide(name) {
+    const P = pools[name], N = P.steps[P.step++];
+    const s = P.est.slice(0, N).sort((u, v) => u - v);
+    const med = s[N >> 1], iqr = (s[Math.floor(N * 0.75)] - s[Math.floor(N * 0.25)]) / med;
+    const sane = iqr < 0.10 && med >= fMin && med <= fMax;
+    const apply = sane && Math.abs(med / cur - 1) > P.thr;
+    if (apply) cur = med;
+    if (name === 'near' && sane) nearUsed = true;
+    if (pools.near.step >= pools.near.steps.length) st.done = true;
+    const r = { pool: name, n: N, med, iqr, sane, apply, f: cur };
+    st.last = r; st.events.push({ pool: name, n: N, med: +med.toFixed(1), iqr: +iqr.toFixed(3), sane, apply });
+    return r;
+  }
+
+  // H (9 чисел), tags, R (поза, 9 чисел). Возвращает { f, med, iqr, n, pool, apply } в точках решения, иначе null.
   function add(h, tags, R) {
     if (st.done || !h || !R || (tags || 0) < 6) return null;
     const tilt = Math.acos(Math.min(1, Math.abs(R[8]))) * 180 / Math.PI;
@@ -42,19 +60,16 @@ export function createFocal({ W, H, f, fromMemory = false }) {
     const c0 = h1[2] * h2[2], c1 = h1[2] * h1[2] - h2[2] * h2[2];
     const x = -(a0 * c0 + a1 * c1) / (a0 * a0 + a1 * a1);
     if (!(x > 0)) return null;
-    const fi = 1 / Math.sqrt(x);
-    if (w / fi < 0.4) return null;            // лист меньше ~23° по ширине: перспектива слабая, оценка смещена
-    est.push(fi); st.n = est.length;
-    if (step >= steps.length || est.length < steps[step][0]) return null;
-    const [N, thr] = steps[step++];
-    const s = est.slice().sort((u, v) => u - v);
-    const med = s[N >> 1], iqr = (s[Math.floor(N * 0.75)] - s[Math.floor(N * 0.25)]) / med;
-    const sane = iqr < 0.10 && med >= fMin && med <= fMax;
-    const apply = sane && Math.abs(med / cur - 1) > thr;
-    if (apply) cur = med;
-    if (step >= steps.length) st.done = true;
-    const r = { n: N, med, iqr, sane, apply, f: cur };
-    st.last = r; st.events.push({ n: N, med: +med.toFixed(1), iqr: +iqr.toFixed(3), sane, apply });
+    const fi = 1 / Math.sqrt(x), k = w / fi;
+    let r = null;
+    if (k >= pools.near.k) {
+      const P = pools.near; P.est.push(fi); st.nNear = P.est.length;
+      if (P.step < P.steps.length && P.est.length >= P.steps[P.step]) r = decide('near');
+    }
+    if (!r && k >= pools.mid.k && !nearUsed) {
+      const P = pools.mid; P.est.push(fi); st.n = P.est.length;
+      if (P.step < P.steps.length && P.est.length >= P.steps[P.step]) r = decide('mid');
+    }
     return r;
   }
   return { add, st, get f() { return cur; } };
