@@ -1,5 +1,5 @@
-import { ecef } from './places.js?v=0.38';
-import { gmst, sunECI } from './orbit.js?v=0.38';
+import { ecef } from './places.js?v=0.39';
+import { gmst, sunECI } from './orbit.js?v=0.39';
 // Выбор спутника или точки на Земле нажатием и карточка — в виде основного проекта (reference/index.html): снизу
 // короткая (вид цветом группы, название, страна, описание), «Подробнее» — почти на весь экран (фото, таблица фактов,
 // абзацы). Находки лаборатории: кнопки «рядом» (соседи по нажатию) и связанных спутников, день или ночь на месте.
@@ -195,7 +195,7 @@ export function createCard({ R, canvas, clock, log, rec, speed: speedOf = () => 
         liveRows = [['Сейчас там (по сцене)', `${state}, Солнце ${Math.abs(Math.round(elev))}° ${elev >= 0 ? 'над' : 'под'} горизонтом`]];
         drawFacts(); return;
       }
-      if (!lib) lib = await import('../vendor/satellite.mjs?v=0.38');
+      if (!lib) lib = await import('../vendor/satellite.mjs?v=0.39');
       if (h !== cur) return;
       const s = list[h.k]; if (!sat && s && s.omm) sat = lib.json2satrec(s.omm);
       if (!sat) return;

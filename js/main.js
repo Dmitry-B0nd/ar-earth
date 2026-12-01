@@ -1,13 +1,13 @@
 // Лаборатория браузерного AR для слабых телефонов: главный поток.
 // Камера → кадр в текстуру (для показа) и в фоновый поток (для зрения) → поза → показ кадра, для которого поза уже есть.
-import { BUILD } from './build.js?v=0.38';
-import { createRenderer } from './render.js?v=0.38';
-import { createPoseTrack } from './pose.js?v=0.38';
-import { createCard } from './card.js?v=0.38';
-import { createUI, reloadMode } from './ui.js?v=0.38';
-import { createOrbit3D } from './orbit3d.js?v=0.38';
-import { sunECI } from './orbit.js?v=0.38';
-import { createFocal, fovOf } from './focal.js?v=0.38';
+import { BUILD } from './build.js?v=0.39';
+import { createRenderer } from './render.js?v=0.39';
+import { createPoseTrack } from './pose.js?v=0.39';
+import { createCard } from './card.js?v=0.39';
+import { createUI, reloadMode } from './ui.js?v=0.39';
+import { createOrbit3D } from './orbit3d.js?v=0.39';
+import { sunECI } from './orbit.js?v=0.39';
+import { createFocal, fovOf } from './focal.js?v=0.39';
 
 const Q = new URLSearchParams(location.search);
 // как отдавать кадр в поток: кадром камеры (MediaStreamTrackProcessor — Chrome на Android) или картинкой (остальные).
@@ -228,7 +228,7 @@ function setSize(w, h) {
   let mem = null;
   if (!FOVQ && FCALQ !== '0') {
     const dev = (track && track.getSettings && track.getSettings().deviceId) || '';
-    FI.key = `lab-f1:${dev.slice(0, 16)}:${w}x${h}`;
+    FI.key = `lab-f2:${dev.slice(0, 16)}:${w}x${h}`;
     try { if (FCALQ === 'reset') localStorage.removeItem(FI.key); else mem = JSON.parse(localStorage.getItem(FI.key) || 'null'); } catch (e) { }
     if (mem && mem.f > 0) { f0 = mem.f; FI.src = 'из памяти'; log('угол обзора: из памяти', fovOf(f0, w, h).toFixed(1) + '°, фокус', f0.toFixed(0), 'px'); }
   }

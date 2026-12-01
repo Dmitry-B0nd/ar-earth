@@ -1,5 +1,5 @@
 // Фоновый поток: строит модели известных спутников (на слабом телефоне это 100–200 мс — главный поток не ждёт).
-import { buildModel } from './models.js?v=0.38';
+import { buildModel } from './models.js?v=0.39';
 onmessage = (e) => {
   for (const kind of e.data) {
     const b = buildModel(kind);
