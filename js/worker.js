@@ -59,15 +59,11 @@ self.onmessage = async (ev) => {
     return;
   }
   const t1 = performance.now();
-  // яркость участка (каждый 8-й пиксель): для подбора ISO и для записи
-  let ls = 0, ln = 0;
-  for (let y = 2; y < r.h; y += 8) { const o = y * r.w; for (let x = 2; x < r.w; x += 8) { ls += g[o + x]; ln++; } }
-  const lum = ln ? ls / ln : 0;
   const res = vision.process(g, r.w, r.h, r.x, r.y, m.tf);
   const t2 = performance.now();
   // участок для следующего кадра
   res.roiNext = vision.roiFor(m.tf + (m.dt || 50));
-  res.lum = lum; res.f = vision.focal(); res.type = 'res'; res.id = m.id; res.grabMs = t1 - t0; res.visMs = t2 - t1; res.fmt = fmt; res.roi = r;
+  res.f = vision.focal(); res.type = 'res'; res.id = m.id; res.grabMs = t1 - t0; res.visMs = t2 - t1; res.fmt = fmt; res.roi = r;
   res.tr = { why: res.why, used: res.used, edges: vision.tracker.st.n, rms: vision.tracker.st.rms, vis: vision.tracker.st.tagsVis, rej: vision.tracker.st.rej };
   if (res.pts) res.pts = Array.from(res.pts);
   self.postMessage(res);
