@@ -1,13 +1,14 @@
 // Лаборатория браузерного AR для слабых телефонов: главный поток.
 // Камера → кадр в текстуру (для показа) и в фоновый поток (для зрения) → поза → показ кадра, для которого поза уже есть.
-import { BUILD } from './build.js?v=0.40';
-import { createRenderer } from './render.js?v=0.40';
-import { createPoseTrack } from './pose.js?v=0.40';
-import { createCard } from './card.js?v=0.40';
-import { createUI, reloadMode } from './ui.js?v=0.40';
-import { createOrbit3D } from './orbit3d.js?v=0.40';
-import { sunECI } from './orbit.js?v=0.40';
-import { createFocal, fovOf } from './focal.js?v=0.40';
+import { BUILD } from './build.js?v=0.41';
+import { createRenderer } from './render.js?v=0.41';
+import { createPoseTrack } from './pose.js?v=0.41';
+import { createCard } from './card.js?v=0.41';
+import { createUI, reloadMode } from './ui.js?v=0.41';
+import { createOrbit3D } from './orbit3d.js?v=0.41';
+import { sunECI } from './orbit.js?v=0.41';
+import { createFocal, fovOf } from './focal.js?v=0.41';
+import { tuneExposure } from './expo.js?v=0.41';
 
 const Q = new URLSearchParams(location.search);
 // как отдавать кадр в поток: кадром камеры (MediaStreamTrackProcessor — Chrome на Android) или картинкой (остальные).
@@ -149,20 +150,30 @@ async function openCamera() {
   if (!EXP && !Q.get('fps')) try60();                    // выдержку не задаём (камера не даёт или ?exp=0) — пробуем 60 к/с
   if (EXP) { camReady = false; setExposure(EXP).finally(() => setTimeout(() => { camReady = true; }, 250)); }   // в фоне: кадры уже идут
 }
-// Ручная выдержка (опыт ?exp=N, N в единицах 100 мкс: 80 = 8 мс). Чтобы картинка не потемнела, светочувствительность
-// поднимается во столько же раз, во сколько укоротилась выдержка (в пределах того, что разрешает камера).
+// Ручная выдержка (?exp=N, N в единицах 100 мкс: 80 = 8 мс; ?exp=0 — автоматика). Чтобы картинка не потемнела,
+// светочувствительность поднимается: по тому, что держала автоматика, а если камера этого не сообщает — по яркости
+// кадра (js/expo.js). Пока подбираем, кадры в зрение идут целиком, чтобы яркость мерилась по всему кадру.
+const EXPO = { busy: false, q: null, res: null };
+function lumOf(n) {                      // медиана яркости следующих n целых кадров (или null, если за 2 с не пришли)
+  return new Promise((resolve) => {
+    const got = [], done = () => { EXPO.q = null; clearTimeout(to); got.sort((a, b) => a - b); resolve(got.length ? got[got.length >> 1] : null); };
+    const to = setTimeout(done, 2000);
+    EXPO.q = (y) => { got.push(y); if (got.length >= n) done(); };
+  });
+}
 async function setExposure(E) {
+  EXPO.busy = true;
   try {
     await new Promise((r) => setTimeout(r, 1200));          // дать автоматике выставить свет (картинка пока скрыта)
-    const c = track.getCapabilities ? track.getCapabilities() : {}, st0 = track.getSettings();
-    const e0 = st0.exposureTime, i0 = st0.iso;
-    const adv = { exposureMode: 'manual', exposureTime: E };
-    if (c.iso && e0 && i0) adv.iso = Math.round(Math.min(c.iso.max, Math.max(c.iso.min, i0 * e0 / E)));
-    await track.applyConstraints({ advanced: [adv] });
+    const caps = track.getCapabilities ? track.getCapabilities() : {}, st0 = track.getSettings();
+    EXPO.res = await tuneExposure({ E, caps, st0, hooks: {
+      apply: (adv) => track.applyConstraints({ advanced: [adv] }).then(() => track.getSettings()),
+      lum: lumOf, wait: (ms) => new Promise((r) => setTimeout(r, ms)), log } });
     if (CAMFPS > 20) await track.applyConstraints({ frameRate: { ideal: CAMFPS } }).catch(() => {});
     const st = track.getSettings();
-    log('выдержка: была', e0, 'iso', i0, '→ просили', E, 'iso', adv.iso, '→ стоит', st.exposureMode, st.exposureTime, 'iso', st.iso, 'к/с', st.frameRate);
+    log('камера стоит:', st.exposureMode, st.exposureTime, 'iso', st.iso, 'к/с', st.frameRate);
   } catch (e) { log('выдержку задать не вышло:', e.message); }
+  EXPO.busy = false;
 }
 let CAPS = null;
 // Камера без ручной выдержки (iPhone и др.; на «дурном» так же с ?exp=0 — проверка слабого телефона): автоматика при 30 к/с держит выдержку до 1/30 с, и при быстрых движениях
@@ -294,7 +305,7 @@ function newFrame(tf, ta, src, w, h) {
   if (busy && performance.now() - busySince > 2000) busy = false;   // поток завис — не ждём вечно
   if (busy || !vw) return;
   // участок для зрения: где ждём лист (подсказка потока) или весь кадр
-  const r = roiNext && roiNext.x + roiNext.w <= w && roiNext.y + roiNext.h <= h ? roiNext : { x: 0, y: 0, w, h };
+  const r = !EXPO.busy && roiNext && roiNext.x + roiNext.w <= w && roiNext.y + roiNext.h <= h ? roiNext : { x: 0, y: 0, w, h };
   const id = ++frameId, t0 = performance.now();
   const msg = { type: 'frame', id, tf, roi: r, dt: camDtAvg };
   busy = true; busySince = t0;
@@ -320,9 +331,10 @@ function onResult(m) {
   if (m.mode === 'след') S.track++; else if (m.mode === 'смаз') S.blur++; else if (m.mode === 'поиск') S.acq++; else S.none++;
   S.coarseMs += m.ms.coarse || 0;
   S.lastRes = m; roiNext = m.roiNext;
+  if (EXPO.q && m.lum && m.roi && m.roi.w === vw && m.roi.h === vh) EXPO.q(m.lum);
   if (m.tf > lastAnsTf) lastAnsTf = m.tf;
   if (REC.det.length < RECMAX) REC.det.push({
-    tf: +m.tf.toFixed(1), t: Math.round(now), n: m.n, tags: m.tags, err: +(m.err || 0).toFixed(3), mode: m.mode, f: m.f ? +m.f.toFixed(1) : undefined,
+    tf: +m.tf.toFixed(1), t: Math.round(now), n: m.n, tags: m.tags, err: +(m.err || 0).toFixed(3), mode: m.mode, f: m.f ? +m.f.toFixed(1) : undefined, lum: m.lum ? Math.round(m.lum) : undefined,
     H: m.H ? m.H.map((v) => +v.toPrecision(7)) : null, pts: m.pts ? m.pts.map((v) => +v.toFixed(2)) : null,
     ms: { grab: +m.grabMs.toFixed(1), vis: +m.visMs.toFixed(1), acq: +m.ms.acq.toFixed(1), coarse: +(m.ms.coarse || 0).toFixed(1), q: s ? +(now - s.t0).toFixed(1) : 0 },
     rs: m.rs, roi: [m.roi.x, m.roi.y, m.roi.w, m.roi.h], cell: +(m.cellPx || 0).toFixed(2), used: m.used, found: m.tr && m.tr.edges, vis: m.tr && m.tr.vis, rej: m.tr && m.tr.rej, why: m.why || undefined,
@@ -439,7 +451,7 @@ function panel3d() {
 function recordJSON() {
   const set = track && track.getSettings ? track.getSettings() : {};
   return JSON.stringify({ build: BUILD, engine: 'lab', cap: CAP, fmt: S.fmt, opt: { ...VOPT, sopt: SOPT, lights: R && R.opt ? R.opt.lights : null, rsq: RSQ, rsKey: RSI.key, rsInit: RSI.init, exp: EXP, tex: TEX, sats: SATS, speed: SPEED, satinfo: SATINFO.text }, gpu: gpuName(), caps: CAPS, camNow: track && track.getSettings ? track.getSettings() : null, ua: navigator.userAgent, at: new Date().toISOString(),
-    cam: [vw, vh], f: f0, fov: vw ? +fovOf(f0, vw, vh).toFixed(2) : FOV0, fcal: { src: FI.src, q: FOVQ || FCALQ || null, init: FI.init, ch: FI.ch, ev: FI.F ? FI.F.st.events : [] }, camSettings: { w: set.width, h: set.height, fps: set.frameRate, req: [CAMW, CAMH, CAMFPS] },
+    cam: [vw, vh], f: f0, fov: vw ? +fovOf(f0, vw, vh).toFixed(2) : FOV0, expo: EXPO.res, fcal: { src: FI.src, q: FOVQ || FCALQ || null, init: FI.init, ch: FI.ch, ev: FI.F ? FI.F.st.events : [] }, camSettings: { w: set.width, h: set.height, fps: set.frameRate, req: [CAMW, CAMH, CAMFPS] },
     screen: [innerWidth, innerHeight, devicePixelRatio], cores: navigator.hardwareConcurrency, mem: navigator.deviceMemory, logs: LOGS,
     mode: MODE3D ? '3d' : 'ar', raw: { frames: REC.frames, det: REC.det, show: REC.show, sel: REC.sel, o: [], m: [] } });
 }
