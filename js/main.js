@@ -1,14 +1,14 @@
 // Лаборатория браузерного AR для слабых телефонов: главный поток.
 // Камера → кадр в текстуру (для показа) и в фоновый поток (для зрения) → поза → показ кадра, для которого поза уже есть.
-import { BUILD } from './build.js?v=0.41';
-import { createRenderer } from './render.js?v=0.41';
-import { createPoseTrack } from './pose.js?v=0.41';
-import { createCard } from './card.js?v=0.41';
-import { createUI, reloadMode } from './ui.js?v=0.41';
-import { createOrbit3D } from './orbit3d.js?v=0.41';
-import { sunECI } from './orbit.js?v=0.41';
-import { createFocal, fovOf } from './focal.js?v=0.41';
-import { tuneExposure } from './expo.js?v=0.41';
+import { BUILD } from './build.js?v=0.42';
+import { createRenderer } from './render.js?v=0.42';
+import { createPoseTrack } from './pose.js?v=0.42';
+import { createCard } from './card.js?v=0.42';
+import { createUI, reloadMode } from './ui.js?v=0.42';
+import { createOrbit3D } from './orbit3d.js?v=0.42';
+import { sunECI } from './orbit.js?v=0.42';
+import { createFocal, fovOf } from './focal.js?v=0.42';
+import { tuneExposure } from './expo.js?v=0.42';
 
 const Q = new URLSearchParams(location.search);
 // как отдавать кадр в поток: кадром камеры (MediaStreamTrackProcessor — Chrome на Android) или картинкой (остальные).
@@ -164,11 +164,10 @@ function lumOf(n) {                      // медиана яркости сле
 async function setExposure(E) {
   EXPO.busy = true;
   try {
-    await new Promise((r) => setTimeout(r, 1200));          // дать автоматике выставить свет (картинка пока скрыта)
-    const caps = track.getCapabilities ? track.getCapabilities() : {}, st0 = track.getSettings();
-    EXPO.res = await tuneExposure({ E, caps, st0, hooks: {
-      apply: (adv) => track.applyConstraints({ advanced: [adv] }).then(() => track.getSettings()),
-      lum: lumOf, wait: (ms) => new Promise((r) => setTimeout(r, ms)), log } });
+    const caps = track.getCapabilities ? track.getCapabilities() : {};
+    EXPO.res = await tuneExposure({ E, caps, hooks: {        // картинка пока скрыта («настраиваю камеру…»)
+      apply: (adv) => (Object.keys(adv).length ? track.applyConstraints({ advanced: [adv] }) : Promise.resolve()).then(() => track.getSettings()),
+      lum: lumOf, wait: (ms) => new Promise((r) => setTimeout(r, ms)), log, now: () => performance.now() } });
     if (CAMFPS > 20) await track.applyConstraints({ frameRate: { ideal: CAMFPS } }).catch(() => {});
     const st = track.getSettings();
     log('камера стоит:', st.exposureMode, st.exposureTime, 'iso', st.iso, 'к/с', st.frameRate);
@@ -331,6 +330,7 @@ function onResult(m) {
   if (m.mode === 'след') S.track++; else if (m.mode === 'смаз') S.blur++; else if (m.mode === 'поиск') S.acq++; else S.none++;
   S.coarseMs += m.ms.coarse || 0;
   S.lastRes = m; roiNext = m.roiNext;
+  if (m.lum) S.lum = m.lum;
   if (EXPO.q && m.lum && m.roi && m.roi.w === vw && m.roi.h === vh) EXPO.q(m.lum);
   if (m.tf > lastAnsTf) lastAnsTf = m.tf;
   if (REC.det.length < RECMAX) REC.det.push({
@@ -413,7 +413,7 @@ function panelTick() {
   const L = T.last, dist = L ? Math.hypot(...L.t) : 0;
   const set = track && track.getSettings ? track.getSettings() : {};
   panel.textContent = (camReady ? '' : 'настраиваю камеру…\n') +
-    `сборка ${BUILD} · захват ${CAP === 'vf' ? 'кадр камеры' : 'картинка'} (${S.fmt || '…'})${VOPT.stableEdges ? ' · края: устойч.' : ''}${EXP ? ' · выдержка ' + ((track && track.getSettings && track.getSettings().exposureMode === 'manual') ? (track.getSettings().exposureTime / 10).toFixed(1) + ' мс, iso ' + track.getSettings().iso : 'не задана') : ''}\n` +
+    `сборка ${BUILD} · захват ${CAP === 'vf' ? 'кадр камеры' : 'картинка'} (${S.fmt || '…'})${VOPT.stableEdges ? ' · края: устойч.' : ''}${EXP ? ' · выдержка ' + ((track && track.getSettings && track.getSettings().exposureMode === 'manual') ? (track.getSettings().exposureTime / 10).toFixed(1) + ' мс, iso ' + track.getSettings().iso : 'не задана') : ''}${S.lum ? ' · яркость ' + S.lum.toFixed(0) : ''}\n` +
     `угол обзора ${vw ? fovOf(f0, vw, vh).toFixed(0) : '?'}° (${FI.src}${FI.F && !FI.F.st.done && !FOVQ ? `, меряю ${FI.F.st.n}/${FI.F.st.nNear}` : ''}) · камера ${vw}×${vh}, заказ ${CAMFPS} к/с (${set.frameRate ? set.frameRate.toFixed(0) : '?'}), факт ${(d('frames') / dt).toFixed(1)} к/с, интервал ${med.toFixed(0)} мс\n` +
     `зрение ${(d('res') / dt).toFixed(1)}/с: след ${d('track')} смаз ${d('blur')} поиск ${d('acq')} нет ${d('none')} · участок ${S.roi}\n` +
     `  поток ${(d('visMs') / res).toFixed(1)} мс (захват ${(d('grabMs') / res).toFixed(1)}, грубо ${(d('coarseMs') / res).toFixed(1)}, поиск ${(d('acqMs') / res).toFixed(1)}, поза ${(d('poseMs') / res).toFixed(1)}), главный ${(d('mainGrab') / Math.max(1, d('sent'))).toFixed(1)} мс\n` +
